@@ -62,7 +62,7 @@ p, h1, ul { margin: 0; padding: 0; }
 .room::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .42), transparent 22%, transparent 62%, rgba(0, 0, 0, .55)); }
 .room.plan-only { background: var(--paper); cursor: default; }
 .room.plan-only::after, .room.plan-only .view { display: none; }
-.planview { position: absolute; inset: 0; display: none; padding: 92px var(--pad) 150px; }
+.planview { position: absolute; inset: 0; display: none; padding: 168px var(--pad) 130px; }
 .room.plan-only .planview { display: grid; place-items: center; }
 .planview-plan { position: relative; max-width: 100%; max-height: 100%; background: #fff; border-radius: var(--r); box-shadow: var(--shadow); overflow: hidden; }
 
@@ -145,10 +145,19 @@ p, h1, ul { margin: 0; padding: 0; }
 .plan-only ~ .roomhead { color: var(--ink); text-shadow: none; }
 
 .mini { position: absolute; left: var(--pad); bottom: calc(var(--pad) + 62px); width: clamp(180px, 26vw, 330px); background: #fff; border-radius: var(--r); box-shadow: var(--shadow); padding: 8px; }
-#app .mini.big { left: 50%; top: 50%; bottom: auto; width: min(92vw, 880px, 120vh); padding: 8px; transform: translate(-50%, -50%); z-index: 5; }
+#app .mini.big { left: 50%; top: 50%; bottom: auto; padding: 8px; transform: translate(-50%, -50%); z-index: 6; }
+.shade { position: absolute; inset: 0; background: rgba(20, 18, 12, .55); z-index: 5; }
+.step-btn { position: absolute; top: 50%; width: 46px; height: 46px; margin-top: -23px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .55); background: rgba(20, 18, 12, .38); color: #fff; font-size: 26px; line-height: 1; padding-bottom: 4px; backdrop-filter: blur(8px); opacity: 0; visibility: hidden; transition: opacity .45s ease; }
+.step-btn.prev { right: calc(var(--pad) + 56px); } .step-btn.next { right: var(--pad); }
+.step-btn:hover { background: rgba(20, 18, 12, .6); }
+[data-stage="room"] .step-btn { opacity: 1; visibility: visible; }
+.room.plan-only ~ .step-btn { display: none; }
+.coach { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%); max-width: calc(100% - 2 * var(--pad)); text-align: center; background: rgba(20, 18, 12, .72); color: #fff; font-size: 14px; font-weight: 500; padding: 10px 16px; border-radius: 999px; backdrop-filter: blur(8px); pointer-events: none; animation: coach 6s ease both; }
+@keyframes coach { 0% { opacity: 0; } 12%, 80% { opacity: 1; } 100% { opacity: 0; } }
+:not([data-stage="bld"]) > .coach { display: none; }
 .mini-plan, .planview-plan { position: relative; line-height: 0; }
 .mini-plan img, .planview-plan img { width: 100%; height: auto; display: block; }
-.planview-plan img { max-height: calc(100vh - 250px); width: auto; max-width: 100%; }
+.planview-plan img { max-height: calc(100vh - 300px); width: auto; max-width: 100%; }
 .plan-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .plan-svg .dot { fill: #fff; stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; }
 .plan-svg .hit { fill: transparent; cursor: pointer; }
@@ -183,12 +192,16 @@ p, h1, ul { margin: 0; padding: 0; }
   .card-top { font-size: 23px; }
   .near { font-size: 13px; }
   .roomhead { top: calc(var(--pad) + 50px); }
-  .roomcta { top: auto; right: var(--pad); left: var(--pad); bottom: calc(var(--pad) + 54px); flex-direction: row; justify-content: flex-end; }
-  .roomcta .btn { padding: 9px 14px; font-size: 13.5px; }
-  .mini { left: var(--pad); bottom: calc(var(--pad) + 108px); width: min(52vw, 230px); padding: 5px; }
+  .roomcta { top: auto; right: var(--pad); left: auto; bottom: calc(var(--pad) + 54px); flex-direction: column; align-items: stretch; width: min(40vw, 170px); }
+  .roomcta .btn { padding: 9px 10px; font-size: 13px; white-space: normal; text-align: center; line-height: 1.2; }
+  .mini { left: var(--pad); bottom: calc(var(--pad) + 54px); width: min(48vw, 210px); padding: 5px; }
+  .step-btn { top: 44%; width: 40px; height: 40px; font-size: 22px; }
+  .step-btn.prev { right: auto; left: var(--pad); }
+  .coach { border-radius: 14px; font-size: 13.5px; }
   .note { bottom: auto; top: calc(var(--pad) + 122px); right: auto; left: var(--pad); }
   .room.plan-only ~ .note { top: auto; bottom: calc(var(--pad) + 106px); left: var(--pad); right: var(--pad); transform: none; }
-  .planview { padding: 128px var(--pad) 200px; }
+  .planview { padding: 128px var(--pad) 210px; }
+  .room.plan-only ~ .roomcta { flex-direction: row; width: auto; left: var(--pad); justify-content: flex-end; }
   .planview-plan img { max-height: calc(100vh - 330px); }
 }
 @media (prefers-reduced-motion: reduce) {

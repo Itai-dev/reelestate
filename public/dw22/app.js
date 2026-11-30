@@ -90,7 +90,7 @@
     z = 0; drawMap();
     zoomMap(3, 6500, () => {
       $("replay").hidden = false;
-      if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 2600);
+      if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 3800);
     });
   }
   $("near").innerHTML = [
@@ -344,10 +344,22 @@
   const withTour = (byId.M11 && byId.M11.tour && byId.M11) || flats.find((f) => f.tour);
   $("readyKey").hidden = !withTour || flats.every((f) => f.tour);
 
+  let opened = false;
+  function hint() { // one short reminder of the two gestures, the first time the building is shown
+    const el = $("coach");
+    el.hidden = false;
+    const off = () => { el.hidden = true; bld.removeEventListener("pointerdown", off); };
+    bld.addEventListener("pointerdown", off);
+    setTimeout(off, 6000);
+  }
   function goBld() {
     clearTimeout(autoNext);
     if (stage === "map") zoomMap(4.4, 1100);
-    if (!started) { setFrame(5); setTimeout(() => { if (!sel) withTour ? select(withTour.id) : rotateTo(0); }, 700); }
+    if (!opened) {
+      opened = true;
+      if (!sel) { setFrame(5); setTimeout(() => { if (!sel && !drag) withTour ? select(withTour.id) : rotateTo(0); }, 700); }
+      hint();
+    }
     setStage("bld");
     preloadAll();
   }
@@ -453,25 +465,39 @@
     $("miniPlan").innerHTML = planHtml(f);
     $("bigPlan").innerHTML = f.tour ? "" : planHtml(f);
     $("ask").href = `mailto:biuro@dw22.pl?subject=${encodeURIComponent(`Zapytanie o mieszkanie ${f.id} (DW22)`)}`;
+    $("ask").onclick = () => tell("enquire", { id: f.id });
     $("roomPdf").href = f.pdf;
     $("note").textContent = f.tour
       ? `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
       : "Wizualizacje wnętrz tego mieszkania są w przygotowaniu. Na planie zaznaczono pomieszczenia.";
-    mini.classList.remove("big");
+    bigPlan(false);
     goSpace(0, true);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
     tell("enter", { id: f.id });
   }
   $("spaces").onclick = (e) => { const b = e.target.closest("button"); if (b) goSpace(order.indexOf(b.dataset.n)); };
-  const planClick = (e) => { const n = e.target.dataset && e.target.dataset.n; if (n) { goSpace(order.indexOf(n)); mini.classList.remove("big"); } };
+  const planClick = (e) => { const n = e.target.dataset && e.target.dataset.n; if (n) { goSpace(order.indexOf(n)); bigPlan(false); } };
   $("miniPlan").onclick = planClick; $("bigPlan").onclick = planClick;
-  $("miniZoom").onclick = () => mini.classList.toggle("big");
+  function bigPlan(on) {
+    mini.classList.toggle("big", on);
+    $("shade").hidden = !on;
+    $("miniZoom").setAttribute("aria-label", on ? "Zmniejsz plan" : "Powiększ plan");
+    $("miniZoom").textContent = on ? "×" : "⤢";
+    if (on && cur) { // as large as fits both ways
+      const w = app.clientWidth, h = app.clientHeight, a = cur.plan.w / cur.plan.h;
+      mini.style.width = Math.min(w * 0.92, 900, (h * 0.8) * a) + "px";
+    } else mini.style.width = "";
+  }
+  $("miniZoom").onclick = () => bigPlan(!mini.classList.contains("big"));
+  $("shade").onclick = () => bigPlan(false);
+  $("prevSpace").onclick = () => stepSpace(-1);
+  $("nextSpace").onclick = () => stepSpace(1);
 
   // look around: drag on touch, follow the pointer on desktop, drift when idle
   let rdrag = null;
   room.addEventListener("pointerdown", (e) => {
     if (!cur || !cur.tour || e.button) return;
-    mini.classList.remove("big");
+    bigPlan(false);
     rdrag = { x: e.clientX, y: e.clientY, px: pan.tx, py: pan.ty };
     room.setPointerCapture(e.pointerId); room.classList.add("dragging");
   });
