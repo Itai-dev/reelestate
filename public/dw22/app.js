@@ -380,7 +380,12 @@
   if (pv) {
     room.classList.add("has-pano");
     pv.wheelZoom = false; // the page around the frame keeps its scroll
-    pv.fov = (106 * Math.PI) / 180;
+    // a natural lens: the long side of the screen sees about 80° on a phone held upright and 92° on a wide screen
+    const lens = () => {
+      const w = app.clientWidth || 1, h = app.clientHeight || 1, long = ((h > w ? 80 : 92) * Math.PI) / 360;
+      pv.fov = 2 * Math.atan((Math.tan(long) * Math.hypot(w, h)) / Math.max(w, h)); pv.invalidate();
+    };
+    lens(); addEventListener("resize", lens);
     pv.onTouch = () => { looked = true; bigPlan(false); };
     pv.onFrame = () => {
       turnCone((pv.yaw * 180) / Math.PI);
