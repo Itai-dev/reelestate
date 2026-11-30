@@ -447,7 +447,7 @@
   }
   // direction on the plan from one camera spot to another, clockwise from east
   const bearing = (a, b) => Math.atan2((b.cam[1] - a.cam[1]) * cur.plan.h, (b.cam[0] - a.cam[0]) * cur.plan.w);
-  // a walk: turn to the spot on the floor, move towards it, and arrive in the next room facing the same way
+  // a walk: turn to the room's label, move towards it, and arrive in the next room facing the same way
   const FOV = FOV_ROOM;
   let walking = false;
   const tween = (ms, ease, step, done) => {
@@ -473,13 +473,13 @@
     const hots = $("hots"); hots.innerHTML = "";
     links = near.map((x, k) => {
       const el = document.createElement("button");
-      el.type = "button"; el.className = "hot"; el.setAttribute("aria-label", space(x.m).name); el.innerHTML = `<i></i><span>${space(x.m).name}</span>`;
+      el.type = "button"; el.className = "hot"; el.innerHTML = `<i></i>${space(x.m).name}`;
       el.onclick = () => walkTo(x.m, x.yaw, n);
       hots.appendChild(el);
-      // spots in nearly the same direction: the farther room sits farther along the floor
+      // labels in nearly the same direction sit one above the other
       const clash = near.slice(0, k).filter((y) => Math.abs(Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw))) < 0.5).length;
       loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
-      return { el, yaw: x.yaw, pitch: -0.5 + clash * 0.17 };
+      return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
     });
     const walked = heading != null;
     const yaw0 = walked ? heading : 0; // a walk keeps its direction; otherwise the room opens on its best angle
