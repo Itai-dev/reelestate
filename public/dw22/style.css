@@ -257,3 +257,24 @@ p, h1, ul { margin: 0; padding: 0; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .brand, .steps, .chips, .filterbtn, .count, .turn, .step-btn, .spaces button, .hot, .coach, .note, .mini-zoom, .btn.ghost.light, .pin span { background: rgba(255, 255, 255, .9); }
 }
+
+/* ---------- a calm room view ----------
+   With a room picture on screen only the room's name, the small plan and one menu button stay;
+   the room list, the arrows, the note and the two buttons open from the menu. */
+.room-menu { position: absolute; right: var(--pad); bottom: var(--pad); z-index: 4; width: 48px; height: 48px; border-radius: 50%; display: none;
+  flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0;
+  background: var(--glass); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); }
+.room-menu i { display: block; width: 18px; height: 2px; border-radius: 2px; background: var(--ink); transition: transform .3s ease, opacity .2s ease; }
+#app.menu-open .room-menu i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+#app.menu-open .room-menu i:nth-child(2) { opacity: 0; }
+#app.menu-open .room-menu i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+#app.calm[data-stage="room"] .room-menu { display: flex; }
+#app.calm[data-stage="room"]:not(.menu-open) :is(.spaces, .roomcta, .note, .step-btn) { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(8px); transition: opacity .3s ease, transform .3s ease, visibility 0s linear .3s; }
+#app.calm[data-stage="room"].menu-open :is(.spaces, .roomcta, .note, .step-btn) { transition: opacity .3s ease, transform .3s ease; }
+#app.calm[data-stage="room"] .spaces { padding-right: calc(var(--pad) + 58px); }
+#app.calm[data-stage="room"] .roomhead-apt { opacity: .8; font-size: 13px; }
+#app.calm[data-stage="room"] .room::after { background: linear-gradient(180deg, rgba(0, 0, 0, .3), transparent 18%, transparent 80%, rgba(0, 0, 0, .25)); transition: background .3s ease; }
+#app.calm[data-stage="room"].menu-open .room::after { background: linear-gradient(180deg, rgba(0, 0, 0, .3), transparent 18%, transparent 55%, rgba(0, 0, 0, .5)); }
+#app.calm[data-stage="room"] .mini { transition: bottom .3s ease, opacity .45s ease .25s; }
+#app.calm[data-stage="room"]:not(.menu-open) .mini:not(.big) { bottom: var(--pad); }
+@media (min-width: 641px) { #app.calm[data-stage="room"]:not(.menu-open) .mini:not(.big) { width: clamp(150px, 15vw, 210px); } }

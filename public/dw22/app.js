@@ -563,6 +563,8 @@
     cur = f;
     order = f.tour ? f.tour.order.filter((n) => f.spaces.some((s) => s.n === n)) : f.spaces.map((s) => s.n);
     room.classList.toggle("plan-only", !f.tour);
+    app.classList.toggle("calm", !!f.tour); // a room picture keeps only the essentials on screen; the rest is in the menu
+    roomMenu(false);
     views.forEach((v) => v.classList.remove("on"));
     $("stepRoom").disabled = false; $("stepRoom").textContent = f.id;
     $("aptLine").textContent = `${f.id} · ${facts(f)}`;
@@ -600,6 +602,14 @@
   }
   $("miniZoom").onclick = () => bigPlan(!mini.classList.contains("big"));
   $("shade").onclick = () => bigPlan(false);
+  // the menu that holds the room list, the arrows and the two buttons while a room picture is shown
+  function roomMenu(open) {
+    app.classList.toggle("menu-open", open);
+    $("roomMenu").setAttribute("aria-expanded", open);
+    $("roomMenu").setAttribute("aria-label", open ? "Zamknij menu" : "Pokoje i opcje");
+  }
+  $("roomMenu").onclick = () => roomMenu(!app.classList.contains("menu-open"));
+  $("pano").addEventListener("pointerdown", () => roomMenu(false));
   $("prevSpace").onclick = () => stepSpace(-1);
   $("nextSpace").onclick = () => stepSpace(1);
 
