@@ -421,6 +421,9 @@
   const FOV_ROOM = (124 * Math.PI) / 180;
   // sharper 360° rooms for screens wide enough to show the difference; phones keep the lighter files
   const HD = innerWidth * (devicePixelRatio || 1) >= 1500;
+  // day or evening light in the rooms; the evening pictures line up with the day ones, so the view stays put
+  let evening = false;
+  const panoSrc = (img, hd) => (evening ? `pano/night/${img}.webp` : hd ? `pano/hd/${img}.webp` : `pano/${img}.webp`);
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
@@ -475,18 +478,18 @@
       hots.appendChild(el);
       // labels in nearly the same direction sit one above the other
       const clash = near.slice(0, k).filter((y) => Math.abs(Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw))) < 0.5).length;
-      loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
+      loadPano(panoSrc(V[x.m].img)).catch(() => {});
       return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
     });
     const walked = heading != null;
     const yaw0 = walked ? heading : 0; // a walk keeps its direction; otherwise the room opens on its best angle
     const land = () => { walking = false; room.classList.remove("walking"); };
-    loadPano(`pano/${v.img}.webp`).then((img) => {
+    loadPano(panoSrc(v.img)).then((img) => {
       if (order[si] !== n || cur.tour.views[n] !== v) { land(); return; }
       pv.setImage(img, first || walked ? 0 : 420);
       pv.lookAt(yaw0, walked ? -0.06 : 0);
       // large screens swap in the sharper version once it has loaded, keeping the view
-      if (HD) loadPano(`pano/hd/${v.img}.webp`).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => pv.setImage(hd, 0), walked ? 700 : 450); }).catch(() => {});
+      if (HD && !evening) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => pv.setImage(hd, 0), walked ? 700 : 450); }).catch(() => {});
       if (walked) {
         pv.fov = FOV * 0.8; pv.invalidate(); room.classList.remove("walking");
         tween(620, (t) => 1 - (1 - t) * (1 - t), (t) => { pv.fov = FOV * (0.8 + 0.2 * t); pv.lookAt(yaw0, -0.06 * (1 - t)); }, land);
@@ -632,6 +635,15 @@
     $("roomMenu").setAttribute("aria-expanded", open);
     $("roomMenu").setAttribute("aria-label", open ? "Zamknij menu" : "Pokoje i opcje");
   }
+  $("daynight").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b || !pv || !cur || !cur.tour) return;
+    const want = b.dataset.tod === "night"; if (want === evening) return;
+    evening = want;
+    $("daynight").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    const n = order[si], v = cur.tour.views[n];
+    loadPano(panoSrc(v.img)).then((img) => { if (order[si] === n) pv.setImage(img, 600); }).catch(() => {});
+    if (!evening && HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && !evening) setTimeout(() => pv.setImage(hd, 0), 700); }).catch(() => {});
+  };
   $("roomMenu").onclick = () => roomMenu(!app.classList.contains("menu-open"));
   $("pano").addEventListener("pointerdown", () => roomMenu(false));
   $("prevSpace").onclick = () => stepSpace(-1);
