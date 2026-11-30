@@ -423,13 +423,14 @@
 
   // 360° rooms: look around freely, and step to the next room through the labels in the picture
   let pv = null, links = [], touchedAt = 0, drift = [];
+  const FOV_ROOM = (124 * Math.PI) / 180;
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
     room.classList.add("has-pano");
     pv.wheelZoom = false; // the page around the frame keeps its scroll
     // as wide as the viewer goes: the most of the room at once, even if the edges curve
-    const lens = () => { pv.fov = (118 * Math.PI) / 180; pv.invalidate(); };
+    const lens = () => { pv.fov = FOV_ROOM; pv.curve = 0.75; pv.invalidate(); };
     lens(); addEventListener("resize", lens);
     pv.onTouch = () => bigPlan(false);
     // any touch of the room stops the slow camera move until the next room
@@ -446,7 +447,25 @@
   }
   // direction on the plan from one camera spot to another, clockwise from east
   const bearing = (a, b) => Math.atan2((b.cam[1] - a.cam[1]) * cur.plan.h, (b.cam[0] - a.cam[0]) * cur.plan.w);
-  function showPano(n, first, from) {
+  // a walk: turn to the room's label, move towards it, and arrive in the next room facing the same way
+  const FOV = FOV_ROOM;
+  let walking = false;
+  const tween = (ms, ease, step, done) => {
+    const t0 = performance.now();
+    const tick = (now) => { const t = Math.min(1, (now - t0) / ms); step(ease(t)); if (t < 1) requestAnimationFrame(tick); else done && done(); };
+    requestAnimationFrame(tick);
+  };
+  function walkTo(m, yaw, from) {
+    if (walking) return;
+    const V = cur.tour.views, heading = bearing(V[from], V[m]) - (V[m].dir * Math.PI) / 180;
+    const go = () => goSpace(order.indexOf(m), false, from, heading);
+    if (reduce) { go(); return; }
+    walking = true; touchedAt = performance.now(); drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
+    room.classList.add("walking");
+    const y0 = pv.yaw, p0 = pv.pitch, dy = Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0)), f0 = pv.fov;
+    tween(560, (t) => t * t, (t) => { pv.fov = f0 + (FOV * 0.62 - f0) * t; pv.lookAt(y0 + dy * Math.min(1, t * 1.6), p0 + (-0.06 - p0) * t); }, go);
+  }
+  function showPano(n, first, from, heading) {
     const V = cur.tour.views, v = V[n], d = (v.dir * Math.PI) / 180;
     const near = order.filter((m) => m !== n && V[m])
       .map((m) => ({ m, dist: Math.hypot((V[m].cam[0] - v.cam[0]) * cur.plan.w, (V[m].cam[1] - v.cam[1]) * cur.plan.h), yaw: bearing(v, V[m]) - d }))
@@ -455,25 +474,31 @@
     links = near.map((x, k) => {
       const el = document.createElement("button");
       el.type = "button"; el.className = "hot"; el.innerHTML = `<i></i>${space(x.m).name}`;
-      el.onclick = () => goSpace(order.indexOf(x.m), false, n);
+      el.onclick = () => walkTo(x.m, x.yaw, n);
       hots.appendChild(el);
       // labels in nearly the same direction sit one above the other
       const clash = near.slice(0, k).filter((y) => Math.abs(Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw))) < 0.5).length;
       loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
       return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
     });
-    const yaw0 = 0; // every room opens on the view it was composed for, its best angle
+    const walked = heading != null;
+    const yaw0 = walked ? heading : 0; // a walk keeps its direction; otherwise the room opens on its best angle
+    const land = () => { walking = false; room.classList.remove("walking"); };
     loadPano(`pano/${v.img}.webp`).then((img) => {
-      if (order[si] !== n || cur.tour.views[n] !== v) return;
-      pv.setImage(img, first ? 0 : 420);
-      pv.lookAt(yaw0, 0);
+      if (order[si] !== n || cur.tour.views[n] !== v) { land(); return; }
+      pv.setImage(img, first || walked ? 0 : 420);
+      pv.lookAt(yaw0, walked ? -0.06 : 0);
+      if (walked) {
+        pv.fov = FOV * 0.8; pv.invalidate(); room.classList.remove("walking");
+        tween(620, (t) => 1 - (1 - t) * (1 - t), (t) => { pv.fov = FOV * (0.8 + 0.2 * t); pv.lookAt(yaw0, -0.06 * (1 - t)); }, land);
+      }
       // after a moment the camera starts to turn slowly, easing in, until the visitor touches the room
       drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
       if (!reduce) {
         const landed = performance.now();
-        [0.012, 0.025, 0.038, 0.05].forEach((sp, k) => drift.push(setTimeout(() => { if (touchedAt < landed && order[si] === n) pv.autoRotate(sp); }, 1400 + k * 350)));
+        [0.012, 0.025, 0.038, 0.05].forEach((sp, k) => drift.push(setTimeout(() => { if (touchedAt < landed && order[si] === n) pv.autoRotate(sp); }, (walked ? 2200 : 1400) + k * 350)));
       }
-    }).catch(() => {});
+    }).catch(land);
   }
 
   function enter() {
@@ -534,7 +559,7 @@
     img.style.marginLeft = (-img.naturalWidth * s) / 2 + "px"; img.style.marginTop = (-img.naturalHeight * s) / 2 + "px";
     pan.rx = Math.max(0, (img.naturalWidth * s - w) / 2); pan.ry = Math.max(0, (img.naturalHeight * s - h) / 2);
   }
-  function goSpace(i, first, from) {
+  function goSpace(i, first, from, heading) {
     si = ((i % order.length) + order.length) % order.length;
     const n = order[si], s = space(n);
     $("spaceLine").innerHTML = `${s.name}<small>${num(s.area)} m²</small>`;
@@ -544,7 +569,7 @@
     });
     drawPlans();
     if (!cur.tour) { links = []; $("hots").innerHTML = ""; return; }
-    if (pv) { showPano(n, first, from); return; }
+    if (pv) { showPano(n, first, from, heading); return; }
     const next = views[(vi = 1 - vi)], img = next.firstElementChild;
     const show = () => {
       if (order[si] !== n) return;
@@ -563,6 +588,8 @@
     cur = f;
     order = f.tour ? f.tour.order.filter((n) => f.spaces.some((s) => s.n === n)) : f.spaces.map((s) => s.n);
     room.classList.toggle("plan-only", !f.tour);
+    app.classList.toggle("calm", !!f.tour); // a room picture keeps only the essentials on screen; the rest is in the menu
+    roomMenu(false);
     views.forEach((v) => v.classList.remove("on"));
     $("stepRoom").disabled = false; $("stepRoom").textContent = f.id;
     $("aptLine").textContent = `${f.id} · ${facts(f)}`;
@@ -600,6 +627,14 @@
   }
   $("miniZoom").onclick = () => bigPlan(!mini.classList.contains("big"));
   $("shade").onclick = () => bigPlan(false);
+  // the menu that holds the room list, the arrows and the two buttons while a room picture is shown
+  function roomMenu(open) {
+    app.classList.toggle("menu-open", open);
+    $("roomMenu").setAttribute("aria-expanded", open);
+    $("roomMenu").setAttribute("aria-label", open ? "Zamknij menu" : "Pokoje i opcje");
+  }
+  $("roomMenu").onclick = () => roomMenu(!app.classList.contains("menu-open"));
+  $("pano").addEventListener("pointerdown", () => roomMenu(false));
   $("prevSpace").onclick = () => stepSpace(-1);
   $("nextSpace").onclick = () => stepSpace(1);
 

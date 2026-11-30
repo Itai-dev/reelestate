@@ -218,3 +218,75 @@ p, h1, ul { margin: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01s !important; }
 }
+
+/* ---------- glass controls ----------
+   Every control is frosted glass rather than a solid black or white block: a light, translucent fill that
+   blurs and brightens what is behind it, a hairline highlight on the top edge and a soft shadow.
+   The chosen option in a group is a brighter, almost opaque pill, as in iOS segmented controls. */
+:root {
+  --glass: rgba(255, 255, 255, .58);
+  --glass-strong: rgba(255, 255, 255, .9);
+  --glass-edge: rgba(255, 255, 255, .7);
+  --glass-blur: blur(22px) saturate(180%);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -1px 0 rgba(255, 255, 255, .12), 0 8px 28px rgba(20, 18, 12, .16);
+  --glass-pick: 0 1px 2px rgba(20, 18, 12, .12), 0 3px 10px rgba(20, 18, 12, .1);
+}
+.brand, .steps, .chips, .filterbtn, .count, .turn, .step-btn, .spaces button, .hot, .coach, .note, .mini-zoom,
+.btn.ghost.light, .pin span {
+  background: var(--glass); color: var(--ink); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
+  text-shadow: none;
+}
+.steps button[aria-current], .spaces button[aria-current], .chips button[aria-pressed="true"] {
+  background: var(--glass-strong); color: var(--ink); box-shadow: var(--glass-pick);
+}
+.chips button[aria-pressed="true"] { color: var(--gold-d); }
+.turn button { background: rgba(255, 255, 255, .55); color: var(--ink); box-shadow: var(--glass-pick); }
+.turn button:hover, .step-btn:hover, .spaces button:hover, .btn.ghost.light:hover, .mini-zoom:hover { background: var(--glass-strong); }
+.step-btn { color: var(--ink); }
+.hot { color: var(--ink); }
+.hot i { background: var(--gold); box-shadow: 0 0 0 5px rgba(168, 144, 95, .25); }
+.hot:hover { background: var(--glass-strong); border-color: var(--glass-edge); }
+.count.key i { border-color: rgba(255, 255, 255, .9); }
+.pin span { border-radius: 10px; }
+.pin i { background: var(--glass-strong); box-shadow: 0 4px 10px rgba(20, 18, 12, .12); }
+#ov .tag rect { fill: rgba(255, 255, 255, .88); stroke: rgba(255, 255, 255, .95); stroke-width: 2; filter: drop-shadow(0 6px 14px rgba(20, 18, 12, .22)); }
+#ov .tag text { fill: var(--ink); }
+.btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 6px 18px rgba(140, 118, 72, .3); }
+.room.plan-only ~ .spaces button, .room.plan-only ~ .roomcta .ghost.light { background: #fff; border-color: var(--line); box-shadow: none; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .brand, .steps, .chips, .filterbtn, .count, .turn, .step-btn, .spaces button, .hot, .coach, .note, .mini-zoom, .btn.ghost.light, .pin span { background: rgba(255, 255, 255, .9); }
+}
+
+/* ---------- a calm room view ----------
+   With a room picture on screen only the room's name, the small plan and one menu button stay;
+   the room list, the arrows, the note and the two buttons open from the menu. */
+.room-menu { position: absolute; right: var(--pad); bottom: var(--pad); z-index: 4; width: 48px; height: 48px; border-radius: 50%; display: none;
+  flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0;
+  background: var(--glass); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); }
+.room-menu i { display: block; width: 18px; height: 2px; border-radius: 2px; background: var(--ink); transition: transform .3s ease, opacity .2s ease; }
+#app.menu-open .room-menu i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+#app.menu-open .room-menu i:nth-child(2) { opacity: 0; }
+#app.menu-open .room-menu i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+#app.calm[data-stage="room"] .room-menu { display: flex; }
+#app.calm[data-stage="room"]:not(.menu-open) :is(.spaces, .roomcta, .note, .step-btn) { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(8px); transition: opacity .3s ease, transform .3s ease, visibility 0s linear .3s; }
+#app.calm[data-stage="room"].menu-open :is(.spaces, .roomcta, .note, .step-btn) { transition: opacity .3s ease, transform .3s ease; }
+#app.calm[data-stage="room"] .spaces { padding-right: calc(var(--pad) + 58px); }
+#app.calm[data-stage="room"] .roomhead-apt { opacity: .8; font-size: 13px; }
+#app.calm[data-stage="room"] .room::after { background: linear-gradient(180deg, rgba(0, 0, 0, .3), transparent 18%, transparent 80%, rgba(0, 0, 0, .25)); transition: background .3s ease; }
+#app.calm[data-stage="room"].menu-open .room::after { background: linear-gradient(180deg, rgba(0, 0, 0, .3), transparent 18%, transparent 55%, rgba(0, 0, 0, .5)); }
+#app.calm[data-stage="room"] .mini { transition: bottom .3s ease, opacity .45s ease .25s; }
+#app.calm[data-stage="room"]:not(.menu-open) .mini:not(.big) { bottom: var(--pad); }
+@media (min-width: 641px) { #app.calm[data-stage="room"]:not(.menu-open) .mini:not(.big) { width: clamp(150px, 15vw, 210px); } }
+
+/* Walking to the next room: the picture moves towards its label */
+.pano { transition: opacity .3s ease, filter .3s ease; }
+.room.walking .pano { opacity: .62; filter: blur(3px); transition: opacity .42s ease .14s, filter .42s ease .14s; }
+.room.walking .hots { opacity: 0; }
+.hots { transition: opacity .25s ease; }
+/* The property's mark on the map stands out: a solid gold tag, a dot on the exact spot and a wider pulse */
+.pin span { background: var(--gold) !important; color: #fff; font-size: 17px; padding: 8px 15px; border: 2px solid #fff; border-radius: 12px; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 8px 24px rgba(20, 18, 12, .35); text-shadow: none; }
+.pin i { width: 14px; height: 14px; background: var(--gold); border-right: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-8px) rotate(45deg); box-shadow: none; }
+.pin::before { content: ""; position: absolute; left: 50%; bottom: -8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--gold); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(20, 18, 12, .4); }
+.pin::after { bottom: -12px; width: 24px; height: 24px; margin-left: -12px; border-width: 3px; animation-duration: 1.8s; }
+@keyframes ping { from { transform: scale(.5); opacity: 1; } to { transform: scale(4.2); opacity: 0; } }
