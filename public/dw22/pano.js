@@ -60,6 +60,7 @@ class PanoView {
         this.pitch = 0;
         this.fov = 100 * RAD; // across the diagonal, so it suits both phones and wide screens
         this.wheelZoom = true;
+        this.turn = 0; // the page is shown turned a quarter clockwise (a phone held sideways): drags are turned back
         this.gl = null;
         this.program = null;
         this.uni = {};
@@ -132,7 +133,8 @@ class PanoView {
                 this.last = 0;
         };
         this.resize = () => {
-            const rect = this.canvas.getBoundingClientRect();
+            // the layout size, not the on-screen box, which a turned page swaps
+            const rect = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
             if (!rect.width || !rect.height)
                 return;
             const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -354,8 +356,10 @@ class PanoView {
             const p = this.pointers.get(e.pointerId);
             if (!p)
                 return;
-            const dx = e.clientX - p.x;
-            const dy = e.clientY - p.y;
+            let dx = e.clientX - p.x;
+            let dy = e.clientY - p.y;
+            if (this.turn === 90)
+                [dx, dy] = [dy, -dx];
             p.x = e.clientX;
             p.y = e.clientY;
             if (this.pointers.size >= 2) {

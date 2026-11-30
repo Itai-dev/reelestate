@@ -31,9 +31,27 @@
   let stage = "map";
   const tell = (type, detail) => { try { parent !== window && parent.postMessage({ source: "dw22-tour", type, ...detail }, "*"); } catch (e) {} };
 
+  // Rooms are wide pictures: on a phone held upright the apartment is shown turned sideways, to be
+  // viewed with the phone rotated. Once the phone itself is turned (the screen is wider than tall) it
+  // is shown normally again.
+  let turned = false;
+  function turnForRoom() {
+    const want = stage === "room" && !!(typeof cur !== "undefined" && cur && cur.tour) && innerHeight > innerWidth && matchMedia("(pointer: coarse)").matches;
+    document.documentElement.style.setProperty("--vw", innerWidth + "px");
+    document.documentElement.style.setProperty("--vh", innerHeight + "px");
+    if (want === turned) return;
+    turned = want;
+    app.classList.toggle("turned", turned);
+    if (typeof pv !== "undefined" && pv) pv.turn = turned ? 90 : 0;
+    if (turned) { const h = $("rotateHint"); h.hidden = false; h.style.animation = "none"; void h.offsetWidth; h.style.animation = ""; }
+    else $("rotateHint").hidden = true;
+    dispatchEvent(new Event("resize"));
+  }
+  addEventListener("orientationchange", () => setTimeout(turnForRoom, 120));
   function setStage(s) {
     stage = s;
     app.dataset.stage = s;
+    setTimeout(turnForRoom, 0);
     document.querySelectorAll(".steps button").forEach((b) => {
       if (b.dataset.go === s) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
     });
