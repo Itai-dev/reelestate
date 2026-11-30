@@ -13,6 +13,8 @@ import { CREDITS_PER_CLIP, CREDITS_PER_TOUR_IMAGE } from "@/lib/plans";
 import { APPROACH, CLOSEUP, PANO_MAX_WIDTH, TOUR_LIGHTS, TOUR_LIGHT_ORDER, isBusy, panoKey, sameEntry, type TourAsset, type TourLight } from "@/lib/tour";
 import { IconCheck } from "./Icons";
 import type { Media, Shot } from "./types";
+import { useLang, useT } from "@/components/Lang";
+import { label } from "@/lib/i18n";
 
 type Props = {
   open: boolean;
@@ -48,6 +50,8 @@ type Candidate = { id: string; title: string; img?: string; pano?: boolean; fini
 // open from the facade, then try the result, place the labels and share a link.
 export default function TourSheet(p: Props) {
   const { tour } = p.api;
+  const t = useT();
+  const lang = useLang();
   const [setup, setSetup] = useState(!tour);
   const [on, setOn] = useState<Set<string>>(new Set());
   const [lights, setLights] = useState<Set<TourLight>>(new Set());
@@ -71,14 +75,15 @@ export default function TourSheet(p: Props) {
     const covered = new Set([...(tour?.spaces ?? []).map((s) => s.of), ...fresh.map((u) => u.of)]);
     const list: Candidate[] = p.shots
       .filter((s) => s.room !== "exterior" && !covered.has(s.id))
-      .map((s, i) => ({ id: s.id, title: tour?.spaces.find((x) => x.id === s.id)?.title ?? (s.room === "other" ? `חלל ${i + 1}` : roomById(s.room).he), img: p.media[s.id]?.img }));
+      .map((s, i) => ({ id: s.id, title: tour?.spaces.find((x) => x.id === s.id)?.title ?? (s.room === "other" ? t(`חלל ${i + 1}`, `Space ${i + 1}`) : label(lang, roomById(s.room))), img: p.media[s.id]?.img }));
     for (const s of tour?.spaces ?? []) {
       if (list.some((x) => x.id === s.id)) continue;
       list.push({ id: s.id, title: s.title, img: s.upload ? p.api.urls[panoKey(s.id, "day")] : undefined, pano: s.upload, finish: s.finish });
     }
     for (const u of fresh) list.push({ id: u.id, title: u.title, img: u.url, pano: true, finish: u.finish, fresh: true });
     return list;
-  }, [p.shots, p.media, tour, fresh, p.api.urls]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.shots, p.media, tour, fresh, p.api.urls, lang]);
 
   // 360° images for spaces: checked to be 2:1 and sized, then listed like the photos
   const addPanos = async (files: FileList | null) => {
@@ -93,7 +98,7 @@ export default function TourSheet(p: Props) {
         if (!pano) bad++;
         else {
           const id = uid();
-          setFresh((cur) => [...cur, { id, title: titleOf(f.name) || `חלל ${candidates.length + cur.length + 1}`, blob: pano.blob, finish: true, url: URL.createObjectURL(pano.blob) }]);
+          setFresh((cur) => [...cur, { id, title: titleOf(f.name) || t(`חלל ${candidates.length + cur.length + 1}`, `Space ${candidates.length + cur.length + 1}`), blob: pano.blob, finish: true, url: URL.createObjectURL(pano.blob) }]);
           setOn((prev) => new Set(prev).add(id));
         }
       } catch {
@@ -102,10 +107,10 @@ export default function TourSheet(p: Props) {
         setPreparing((n) => n - 1);
       }
     }
-    const count = (n: number) => (n === 1 ? "תמונה אחת לא נוספה" : `${n} תמונות לא נוספו`);
+    const count = (n: number) => (n === 1 ? t("תמונה אחת לא נוספה", "One image was not added") : t(`${n} תמונות לא נוספו`, `${n} images were not added`));
     const notes: string[] = [];
-    if (bad) notes.push(`${count(bad)}: תמונת 360° היא ברוחב כפול מהגובה (יחס 2:1).`);
-    if (unreadable) notes.push(`${count(unreadable)}: הקובץ לא נפתח כתמונה. מעלים קובץ JPG או PNG.`);
+    if (bad) notes.push(`${count(bad)}: ${t("תמונת 360° היא ברוחב כפול מהגובה (יחס 2:1).", "a 360° image is twice as wide as it is tall (2:1).")}`);
+    if (unreadable) notes.push(`${count(unreadable)}: ${t("הקובץ לא נפתח כתמונה. מעלים קובץ JPG או PNG.", "the file could not be opened as an image. Upload a JPG or PNG.")}`);
     setUploadNote(notes.join(" "));
   };
   const patchFresh = (id: string, patch: Partial<PanoUpload>) => setFresh((list) => list.map((u) => (u.id === id ? { ...u, ...patch } : u)));
@@ -197,7 +202,12 @@ export default function TourSheet(p: Props) {
   const clip = flight && !(kept && made(tour?.entry?.video)) ? 1 : 0;
   const credits = images * CREDITS_PER_TOUR_IMAGE + clip * CREDITS_PER_CLIP[p.model];
   const dollars = images * TOUR_IMAGES.pano.pricePerImage + clip * MODELS[p.model].pricePerClip;
-  const costLine = credits === 0 ? "בלי עלות נוספת" : p.accounts ? `${credits} קרדיטים${p.signedIn ? `, יתרה ${p.balance}` : ""}` : `כ-$${dollars.toFixed(2)}`;
+  const costLine =
+    credits === 0
+      ? t("בלי עלות נוספת", "No extra cost")
+      : p.accounts
+        ? t(`${credits} קרדיטים${p.signedIn ? `, יתרה ${p.balance}` : ""}`, `${credits} ${credits === 1 ? "credit" : "credits"}${p.signedIn ? `, balance ${p.balance}` : ""}`)
+        : t(`כ-$${dollars.toFixed(2)}`, `About $${dollars.toFixed(2)}`);
 
   const start = async () => {
     setStarting(true);
@@ -250,19 +260,19 @@ export default function TourSheet(p: Props) {
   if (p.accounts && !p.signedIn && credits > 0)
     action = (
       <Link className="btn btn-primary" href="/login?next=/studio">
-        התחברות כדי ליצור סיור
+        {t("התחברות כדי ליצור סיור", "Sign in to create a tour")}
       </Link>
     );
   else if (p.accounts && credits > p.balance)
     action = (
       <Link className="btn btn-primary" href="/pricing">
-        חסרים {credits - p.balance} קרדיטים
+        {t(`חסרים ${credits - p.balance} קרדיטים`, `${credits - p.balance} more ${credits - p.balance === 1 ? "credit" : "credits"} needed`)}
       </Link>
     );
   else
     action = (
       <button type="button" className="btn btn-primary" onClick={start} disabled={!chosen.length || starting || preparing > 0}>
-        {tour ? "עדכון הסיור" : "יצירת הסיור"}
+        {tour ? t("עדכון הסיור", "Update tour") : t("יצירת הסיור", "Create tour")}
       </button>
     );
 
@@ -272,7 +282,7 @@ export default function TourSheet(p: Props) {
     <Sheet
       open={p.open}
       onClose={p.onClose}
-      title="סיור אינטראקטיבי"
+      title={t("סיור אינטראקטיבי", "Interactive tour")}
       wide
       footer={
         setup ? (
@@ -281,7 +291,7 @@ export default function TourSheet(p: Props) {
             <span className="ts-foot-actions">
               {tour && (
                 <button type="button" className="btn btn-quiet" onClick={() => setSetup(false)}>
-                  ביטול
+                  {t("ביטול", "Cancel")}
                 </button>
               )}
               {action}
@@ -293,10 +303,10 @@ export default function TourSheet(p: Props) {
       {setup ? (
         <div className="ts">
           <p className="sheet-lead">
-            מהתמונות של הנכס, או מרינדור 360° של המודל התלת־ממדי, נבנה סיור שהקונים מסתובבים בו בעצמם: מבט 360° בכל חלל, תוויות שמובילות מחלל לחלל ותצוגת תאורה מבוקר עד לילה. בסוף מקבלים קישור לשיתוף.
+            {t("מהתמונות של הנכס, או מרינדור 360° של המודל התלת־ממדי, נבנה סיור שהקונים מסתובבים בו בעצמם: מבט 360° בכל חלל, תוויות שמובילות מחלל לחלל ותצוגת תאורה מבוקר עד לילה. בסוף מקבלים קישור לשיתוף.", "We turn the property's photos, or 360° renders of its 3D model, into a tour buyers walk through on their own: a 360° view of every space, labels that lead from one space to the next, and a lighting preview from morning to night. You get a link to share at the end.")}
           </p>
 
-          <h3>החללים בסיור</h3>
+          <h3>{t("החללים בסיור", "Spaces in the tour")}</h3>
           {candidates.length ? (
             <ul className="ts-spaces">
               {candidates.map((c) =>
@@ -306,13 +316,13 @@ export default function TourSheet(p: Props) {
                     <span className="ts-space">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={c.img} alt="" />
-                      <input className="ts-name" value={c.title} onChange={(e) => patchFresh(c.id, { title: e.target.value.slice(0, 40) })} aria-label="שם החלל" placeholder="שם החלל" />
+                      <input className="ts-name" value={c.title} onChange={(e) => patchFresh(c.id, { title: e.target.value.slice(0, 40) })} aria-label={t("שם החלל", "Space name")} placeholder={t("שם החלל", "Space name")} />
                     </span>
                     <span className="ts-fresh-actions">
                       <button type="button" className="chip" aria-pressed={Boolean(c.finish)} onClick={() => patchFresh(c.id, { finish: !c.finish })}>
-                        גימור ב-AI
+                        {t("גימור ב-AI", "AI finish")}
                       </button>
-                      <input type="checkbox" role="switch" checked={on.has(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} aria-label={`${c.title || "החלל"} בסיור`} />
+                      <input type="checkbox" role="switch" checked={on.has(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} aria-label={t(`${c.title || "החלל"} בסיור`, `${c.title || "The space"} in the tour`)} />
                     </span>
                   </li>
                 ) : (
@@ -322,7 +332,7 @@ export default function TourSheet(p: Props) {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         {c.img ? <img src={c.img} alt="" /> : <i aria-hidden />}
                         <b>{c.title}</b>
-                        {c.pano && <small className="ts-tag">{c.finish ? "360° · גימור AI" : "360°"}</small>}
+                        {c.pano && <small className="ts-tag">{c.finish ? t("360° · גימור AI", "360° · AI finish") : "360°"}</small>}
                       </span>
                       <input type="checkbox" role="switch" checked={on.has(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} />
                     </label>
@@ -331,7 +341,7 @@ export default function TourSheet(p: Props) {
               )}
             </ul>
           ) : (
-            <p className="fine">עוד אין חללים. מוסיפים לפרויקט תמונות של חללי הפנים, או מעלים כאן תמונת 360° לכל חלל.</p>
+            <p className="fine">{t("עוד אין חללים. מוסיפים לפרויקט תמונות של חללי הפנים, או מעלים כאן תמונת 360° לכל חלל.", "No spaces yet. Add photos of the interior spaces to the project, or upload a 360° image of each space here.")}</p>
           )}
           <input
             ref={fileRef}
@@ -345,11 +355,11 @@ export default function TourSheet(p: Props) {
             }}
           />
           <button type="button" className="btn btn-outline btn-small ts-upload" onClick={() => fileRef.current?.click()}>
-            הוספת חלל מתמונת 360°
+            {t("הוספת חלל מתמונת 360°", "Add a space from a 360° image")}
           </button>
           {preparing > 0 && (
             <p className="fine" role="status">
-              מכין {preparing === 1 ? "תמונה אחת" : `${preparing} תמונות`}…
+              {t(`מכין ${preparing === 1 ? "תמונה אחת" : `${preparing} תמונות`}…`, `Preparing ${preparing === 1 ? "one image" : `${preparing} images`}…`)}
             </p>
           )}
           {uploadNote && (
@@ -358,12 +368,12 @@ export default function TourSheet(p: Props) {
             </p>
           )}
           <p className="fine">
-            רינדור מבלנדר (מצלמה מסוג Panoramic בפריסת Equirectangular; רינדור מהיר מספיק) או צילום ממצלמת 360°. הרינדור קובע את החלל בדיוק, וגימור ה-AI הופך אותו לצילום: חומרים, אור ופרטים. הוא שומר על החלל, אבל יכול לשנות פרטים קטנים כמו גוון של ריהוט. בלי גימור התמונה מוצגת כמו שהיא, בלי עלות.
+            {t("רינדור מבלנדר (מצלמה מסוג Panoramic בפריסת Equirectangular; רינדור מהיר מספיק) או צילום ממצלמת 360°. הרינדור קובע את החלל בדיוק, וגימור ה-AI הופך אותו לצילום: חומרים, אור ופרטים. הוא שומר על החלל, אבל יכול לשנות פרטים קטנים כמו גוון של ריהוט. בלי גימור התמונה מוצגת כמו שהיא, בלי עלות.", "A render from Blender (a Panoramic camera with the Equirectangular layout; a quick render is enough) or a photo from a 360° camera. The render fixes the space exactly, and the AI finish makes it a photograph: materials, light and detail. It keeps the space, but may change small details such as the shade of a piece of furniture. Without the finish the image is shown as it is, at no cost.")}
           </p>
 
-          <h3>תאורה</h3>
+          <h3>{t("תאורה", "Lighting")}</h3>
           <div className="chips">
-            <span className="chip is-static">יום</span>
+            <span className="chip is-static">{t("יום", "Day")}</span>
             {EXTRA.map((l) => (
               <button
                 key={l}
@@ -379,19 +389,19 @@ export default function TourSheet(p: Props) {
                   })
                 }
               >
-                {TOUR_LIGHTS[l].he}
+                {label(lang, TOUR_LIGHTS[l])}
               </button>
             ))}
           </div>
-          <p className="fine">כל תאורה היא תמונת 360° נוספת לכל חלל. החדר עצמו לא משתנה, רק האור.</p>
+          <p className="fine">{t("כל תאורה היא תמונת 360° נוספת לכל חלל. החדר עצמו לא משתנה, רק האור.", "Each lighting is one more 360° image per space. The room itself doesn't change, only the light.")}</p>
 
           {facade && (
             <>
-              <h3>כניסה מהחזית</h3>
+              <h3>{t("כניסה מהחזית", "Entry from the exterior")}</h3>
               <label className="toggle">
                 <span>
-                  <b>הסיור נפתח בבניין</b>
-                  <small>הקונה לוחץ על הדירה ונכנס אליה</small>
+                  <b>{t("הסיור נפתח בבניין", "The tour opens at the building")}</b>
+                  <small>{t("הקונה לוחץ על הדירה ונכנס אליה", "The buyer clicks the apartment to step inside")}</small>
                 </span>
                 <input type="checkbox" role="switch" checked={entry.use} onChange={(e) => setEntry({ ...entry, use: e.target.checked })} />
               </label>
@@ -399,21 +409,21 @@ export default function TourSheet(p: Props) {
                 <>
                   <div className="ts-pick" onClick={pick}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {overview && <img src={overview.url} alt="חזית הבניין" draggable={false} />}
+                    {overview && <img src={overview.url} alt={t("חזית הבניין", "The building exterior")} draggable={false} />}
                     <button
                       type="button"
                       className="ts-pin"
                       style={{ left: `${entry.x * 100}%`, top: `${entry.y * 100}%` }}
                       onKeyDown={nudge}
                       onClick={(e) => e.stopPropagation()}
-                      aria-label="מיקום הדירה בתמונה. מזיזים עם מקשי החיצים"
+                      aria-label={t("מיקום הדירה בתמונה. מזיזים עם מקשי החיצים", "Apartment position in the photo. Move it with the arrow keys")}
                     />
                   </div>
-                  <p className="fine">לוחצים על הדירה בתמונה כדי לסמן אותה.</p>
+                  <p className="fine">{t("לוחצים על הדירה בתמונה כדי לסמן אותה.", "Click the apartment in the photo to mark it.")}</p>
                   <label className="toggle">
                     <span>
-                      <b>מעוף מצלמה אל הדירה</b>
-                      <small>קליפ של 5 שניות מהבניין אל הדירה שסומנה, באיכות שנבחרה לסרטון</small>
+                      <b>{t("מעוף מצלמה אל הדירה", "Camera flight to the apartment")}</b>
+                      <small>{t("קליפ של 5 שניות מהבניין אל הדירה שסומנה, באיכות שנבחרה לסרטון", "A 5-second clip from the building to the marked apartment, at the quality chosen for the video")}</small>
                     </span>
                     <input type="checkbox" role="switch" checked={entry.video} onChange={(e) => setEntry({ ...entry, video: e.target.checked })} />
                   </label>
@@ -423,7 +433,7 @@ export default function TourSheet(p: Props) {
           )}
 
           <p className="fine ts-fine">
-            כשתמונת 360° נוצרת ב-AI מתמונה רגילה, מה שלא נראה בתמונה הוא השלמה ולא צילום של הנכס. גם גימור AI של רינדור יכול לשנות פרטים. לכן הסיור מסומן תמיד ״הדמיה להמחשה בלבד״.
+            {t("כשתמונת 360° נוצרת ב-AI מתמונה רגילה, מה שלא נראה בתמונה הוא השלמה ולא צילום של הנכס. גם גימור AI של רינדור יכול לשנות פרטים. לכן הסיור מסומן תמיד ״הדמיה להמחשה בלבד״.", "When a 360° image is made by AI from an ordinary photo, what the photo does not show is filled in, not photographed. An AI finish of a render can change details too. So the tour is always marked “Render for illustration only”.")}
           </p>
         </div>
       ) : (
@@ -444,17 +454,17 @@ export default function TourSheet(p: Props) {
             ) : (
               <div className="ts-wait">
                 {busy > 0 ? (
-                  <Thinking lines={["יוצר מבט 360° לכל חלל", "ממשיך את החדר מעבר לפריים", "מחבר את קצוות התמונה", "כל תמונה לוקחת כדקה"]} progress={(ready + 0.3) / Math.max(1, total)} />
+                  <Thinking lines={[t("יוצר מבט 360° לכל חלל", "Creating a 360° view of each space"), t("ממשיך את החדר מעבר לפריים", "Extending the room beyond the frame"), t("מחבר את קצוות התמונה", "Joining the edges of the image"), t("כל תמונה לוקחת כדקה", "Each image takes about a minute")]} progress={(ready + 0.3) / Math.max(1, total)} />
                 ) : (
-                  <p>עוד אין חלל מוכן בסיור.</p>
+                  <p>{t("עוד אין חלל מוכן בסיור.", "No space in the tour is ready yet.")}</p>
                 )}
               </div>
             )}
 
-            {view.spaces.length > 0 && busy > 0 && <Thinking compact lines={[`יוצר עוד ${busy} חלקים של הסיור`, "אפשר לסגור את המסך, היצירה ממשיכה"]} progress={(ready + 0.3) / Math.max(1, total)} />}
+            {view.spaces.length > 0 && busy > 0 && <Thinking compact lines={[t(`יוצר עוד ${busy} חלקים של הסיור`, `Creating ${busy} more ${busy === 1 ? "part" : "parts"} of the tour`), t("אפשר לסגור את המסך, היצירה ממשיכה", "You can close this screen, the work continues")]} progress={(ready + 0.3) / Math.max(1, total)} />}
             {view.spaces.length > 0 && (
               <p className="fine">
-                גוררים כל תווית אל הפתח שמוביל לחלל שלה. ״זה המבט הראשון״ קובע לאן מסתכלים כשנכנסים לחלל.
+                {t("גוררים כל תווית אל הפתח שמוביל לחלל שלה. ״זה המבט הראשון״ קובע לאן מסתכלים כשנכנסים לחלל.", "Drag each label to the doorway that leads to its space. “Set as first view” sets where visitors look when they enter the space.")}
               </p>
             )}
 
@@ -464,34 +474,35 @@ export default function TourSheet(p: Props) {
                   <b>{s.title}</b>
                   <span className="ts-chips">
                     {TOUR_LIGHT_ORDER.filter((l) => s.panos[l]).map((l) => (
-                      <Part key={l} label={TOUR_LIGHTS[l].he} asset={s.panos[l]!} onAgain={() => p.api.again(panoKey(s.id, l))} />
+                      <Part key={l} label={label(lang, TOUR_LIGHTS[l])} asset={s.panos[l]!} onAgain={() => p.api.again(panoKey(s.id, l))} />
                     ))}
                   </span>
                 </li>
               ))}
               {tour.entry?.video && (
                 <li>
-                  <b>כניסה מהחזית</b>
+                  <b>{t("כניסה מהחזית", "Entry from the exterior")}</b>
                   <span className="ts-chips">
-                    {tour.entry.closeup && <Part label="מבט קרוב" asset={tour.entry.closeup} onAgain={() => p.api.again(CLOSEUP)} />}
-                    <Part label="מעוף מצלמה" asset={tour.entry.video} onAgain={() => p.api.again(APPROACH)} />
+                    {tour.entry.closeup && <Part label={t("מבט קרוב", "Close-up")} asset={tour.entry.closeup} onAgain={() => p.api.again(CLOSEUP)} />}
+                    <Part label={t("מעוף מצלמה", "Camera flight")} asset={tour.entry.video} onAgain={() => p.api.again(APPROACH)} />
                   </span>
                 </li>
               )}
             </ul>
-            {failed > 0 && <p className="fine">יצירה שנכשלה לא מחויבת. ״ניסיון נוסף״ יוצר את החלק שוב.</p>}
+            {failed > 0 && <p className="fine">{t("יצירה שנכשלה לא מחויבת. ״ניסיון נוסף״ יוצר את החלק שוב.", "A failed generation isn't charged. “Try again” creates the part again.")}</p>}
 
             <div className="ts-share">
               {!p.share.user ? (
                 <p>
-                  <b>קישור לשיתוף</b>
+                  <b>{t("קישור לשיתוף", "Share link")}</b>
                   <small>
                     {p.accounts ? (
                       <>
-                        <Link href="/login?next=/studio">מתחברים</Link> כדי לקבל קישור שאפשר לשלוח לקונים ולשלב באתר.
+                        <Link href="/login?next=/studio">{t("מתחברים", "Sign in")}</Link>
+                        {t(" כדי לקבל קישור שאפשר לשלוח לקונים ולשלב באתר.", " to get a link you can send to buyers and embed on your site.")}
                       </>
                     ) : (
-                      "קישור לשיתוף זמין כשהפרויקט נשמר בחשבון."
+                      t("קישור לשיתוף זמין כשהפרויקט נשמר בחשבון.", "A share link is available once the project is saved to an account.")
                     )}
                   </small>
                 </p>
@@ -499,30 +510,30 @@ export default function TourSheet(p: Props) {
                 <>
                   <label className="toggle">
                     <span>
-                      <b>קישור ציבורי</b>
-                      <small>כל מי שמקבל את הקישור רואה את הסיור, בלי להתחבר</small>
+                      <b>{t("קישור ציבורי", "Public link")}</b>
+                      <small>{t("כל מי שמקבל את הקישור רואה את הסיור, בלי להתחבר", "Anyone with the link can view the tour, no sign-in needed")}</small>
                     </span>
                     <input type="checkbox" role="switch" checked={Boolean(tour.published)} onChange={(e) => p.api.publish(e.target.checked)} />
                   </label>
                   {tour.published && (
                     <>
                       <div className="ts-link">
-                        <input readOnly dir="ltr" value={p.share.link} onFocus={(e) => e.currentTarget.select()} aria-label="הקישור לסיור" />
+                        <input readOnly dir="ltr" value={p.share.link} onFocus={(e) => e.currentTarget.select()} aria-label={t("הקישור לסיור", "Tour link")} />
                         <button type="button" className="btn btn-dark btn-small" onClick={copy}>
-                          {copied ? "הועתק" : "העתקה"}
+                          {copied ? t("הועתק", "Copied") : t("העתקה", "Copy")}
                         </button>
                         <a className="btn btn-outline btn-small" href={p.share.link} target="_blank" rel="noreferrer">
-                          פתיחה
+                          {t("פתיחה", "Open")}
                         </a>
                       </div>
                       <p className="fine" role="status">
                         {p.share.state === "saving"
-                          ? "שומר בחשבון. הקישור יתעדכן בעוד רגע."
+                          ? t("שומר בחשבון. הקישור יתעדכן בעוד רגע.", "Saving to your account. The link will update in a moment.")
                           : p.share.state === "error"
-                            ? "השמירה בחשבון נכשלה, ננסה שוב. עד אז הקישור מציג את הגרסה הקודמת."
+                            ? t("השמירה בחשבון נכשלה, ננסה שוב. עד אז הקישור מציג את הגרסה הקודמת.", "Saving to your account failed; we'll try again. Until then the link shows the previous version.")
                             : busy > 0
-                              ? "הקישור פעיל. מה שעוד נוצר יתווסף אליו כשיסתיים."
-                              : "הקישור פעיל ומעודכן."}
+                              ? t("הקישור פעיל. מה שעוד נוצר יתווסף אליו כשיסתיים.", "The link is live. Whatever is still being created will be added when it's done.")
+                              : t("הקישור פעיל ומעודכן.", "The link is live and up to date.")}
                       </p>
                     </>
                   )}
@@ -532,18 +543,18 @@ export default function TourSheet(p: Props) {
 
             <div className="ts-foot">
               <button type="button" className="btn btn-outline btn-small" onClick={() => setSetup(true)}>
-                שינוי חללים ותאורה
+                {t("שינוי חללים ותאורה", "Change spaces and lighting")}
               </button>
               <button
                 type="button"
                 className="link ts-remove"
                 onClick={async () => {
-                  if (!confirm("למחוק את הסיור? התמונות שלו יימחקו והקישור יפסיק לעבוד.")) return;
+                  if (!confirm(t("למחוק את הסיור? התמונות שלו יימחקו והקישור יפסיק לעבוד.", "Delete the tour? Its images will be deleted and the link will stop working."))) return;
                   await p.api.discard();
                   setSetup(true);
                 }}
               >
-                מחיקת הסיור
+                {t("מחיקת הסיור", "Delete tour")}
               </button>
             </div>
           </div>
@@ -557,18 +568,19 @@ const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 // One part of the tour and where it stands.
 function Part({ label, asset, onAgain }: { label: string; asset: TourAsset; onAgain: () => void }) {
+  const t = useT();
   if (asset.status === "error")
     return (
       <span className="ts-chip is-error" title={asset.error}>
-        {label}: נכשל
+        {t(`${label}: נכשל`, `${label}: failed`)}
         <button type="button" className="link" onClick={onAgain}>
-          ניסיון נוסף
+          {t("ניסיון נוסף", "Try again")}
         </button>
       </span>
     );
   return (
     <span className={`ts-chip${asset.status === "done" ? " is-done" : ""}`}>
-      {isBusy(asset) ? <span className="spinner" aria-label="בעבודה" /> : <IconCheck />}
+      {isBusy(asset) ? <span className="spinner" aria-label={t("בעבודה", "In progress")} /> : <IconCheck />}
       {label}
     </span>
   );

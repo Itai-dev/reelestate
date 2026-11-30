@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { getUser, sb, signOut } from "@/lib/cloud";
+import { LangSwitch, useT } from "./Lang";
 import Logo from "./Logo";
 
 export type Me = {
@@ -41,6 +42,7 @@ type Acct = { avatar?: string; initial: string; name?: string; email?: string };
 
 // The avatar opens the account menu: everything that isn't the landing page lives here.
 function AccountMenu({ acct, me }: { acct: Acct; me: Me | null }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const box = useRef<HTMLDivElement>(null);
@@ -71,7 +73,7 @@ function AccountMenu({ acct, me }: { acct: Acct; me: Me | null }) {
         className="acct-btn"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="התפריט שלי"
+        aria-label={t("התפריט שלי", "My menu")}
         onClick={() => setOpen((o) => !o)}
       >
         {acct.avatar ? (
@@ -88,19 +90,19 @@ function AccountMenu({ acct, me }: { acct: Acct; me: Me | null }) {
             {acct.email && <small dir="ltr">{acct.email}</small>}
             {me?.accounts && me.user && (
               <Link href="/account" className="menu-credits">
-                <b>{me.credits?.total ?? 0}</b> קרדיטים
+                <b>{me.credits?.total ?? 0}</b> {t("קרדיטים", "credits")}
               </Link>
             )}
           </div>
           <div className="menu-group">
-            {item("/projects", "הסטודיו", "כל הפרויקטים")}
-            {item("/studio?new=1", "פרויקט חדש")}
+            {item("/projects", t("הסטודיו", "Studio"), t("כל הפרויקטים", "All projects"))}
+            {item("/studio?new=1", t("פרויקט חדש", "New project"))}
           </div>
           <div className="menu-group">
-            {me?.accounts && me.user && item("/account", "חשבון ומנוי")}
-            {item("/pricing", "מסלולים ומחירים")}
-            {me?.accounts && item("/pricing#packs", "קניית קרדיטים")}
-            {item("/pricing#faq", "שאלות נפוצות")}
+            {me?.accounts && me.user && item("/account", t("חשבון ומנוי", "Account & plan"))}
+            {item("/pricing", t("מסלולים ומחירים", "Plans & pricing"))}
+            {me?.accounts && item("/pricing#packs", t("קניית קרדיטים", "Buy credits"))}
+            {item("/pricing#faq", t("שאלות נפוצות", "FAQ"))}
           </div>
           <div className="menu-group">
             <button
@@ -112,7 +114,7 @@ function AccountMenu({ acct, me }: { acct: Acct; me: Me | null }) {
                 window.location.href = "/";
               }}
             >
-              <span>התנתקות</span>
+              <span>{t("התנתקות", "Sign out")}</span>
             </button>
           </div>
         </div>
@@ -123,6 +125,7 @@ function AccountMenu({ acct, me }: { acct: Acct; me: Me | null }) {
 
 export default function SiteNav() {
   const me = useMe();
+  const t = useT();
   const path = usePathname();
   const [acct, setAcct] = useState<Acct | null | undefined>(undefined);
   useEffect(() => {
@@ -144,18 +147,19 @@ export default function SiteNav() {
   // the sign-in screen and a tour shared with buyers stand on their own
   if (path?.startsWith("/login") || path?.startsWith("/tour/")) return null;
   return (
-    <nav className="nav" aria-label="ראשי">
+    <nav className="nav" aria-label={t("ראשי", "Main")}>
       <div className="nav-inner">
         <div className="nav-links">
+          <LangSwitch />
           {acct === null ? (
             <Link href={`/login?next=${encodeURIComponent(path || "/projects")}`} className="nav-login">
-              התחברות
+              {t("התחברות", "Sign in")}
             </Link>
           ) : acct ? (
             <AccountMenu acct={acct} me={me} />
           ) : null}
         </div>
-        <Link href="/" className="nav-brand" aria-label="Reel Estate, לעמוד הבית">
+        <Link href="/" className="nav-brand" aria-label={t("Reel Estate, לעמוד הבית", "Reel Estate, home")}>
           <Logo size={26} />
         </Link>
       </div>

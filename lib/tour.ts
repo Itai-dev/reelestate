@@ -10,18 +10,18 @@ export type TourLight = "morning" | "day" | "sunset" | "night";
 // others are relit copies of it, so the room never changes between them.
 export const TOUR_LIGHT_ORDER: TourLight[] = ["morning", "day", "sunset", "night"];
 
-export const TOUR_LIGHTS: Record<TourLight, { he: string; en: string }> = {
+export const TOUR_LIGHTS: Record<TourLight, { he: string; eng: string; en: string }> = {
   morning: {
-    he: "בוקר",
+    he: "בוקר", eng: "Morning",
     en: "early morning: soft, cool, low-angle sunlight, a pale clear sky, long gentle shadows, interior lights off",
   },
-  day: { he: "יום", en: "bright, neutral midday daylight" },
+  day: { he: "יום", eng: "Day", en: "bright, neutral midday daylight" },
   sunset: {
-    he: "שקיעה",
+    he: "שקיעה", eng: "Sunset",
     en: "sunset: warm low golden sun, an orange and pink sky, long warm shadows, a few interior lamps softly on",
   },
   night: {
-    he: "לילה",
+    he: "לילה", eng: "Night",
     en: "night: a dark blue sky, lights of the surroundings outside, warm interior lighting switched on, soft reflections in the glass",
   },
 };

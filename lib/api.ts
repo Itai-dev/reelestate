@@ -1,5 +1,6 @@
 import type { EditKey, ModelKey, RenderKey, TourKey } from "./presets";
 import type { Layout } from "./layout";
+import type { T } from "./i18n";
 
 const PW_KEY = "reel-estate:pw";
 
@@ -30,10 +31,12 @@ export class ApiError extends Error {
   }
 }
 
-async function json<T>(res: Response): Promise<T> {
+const t: T = (he, en) => (typeof document !== "undefined" && document.documentElement.lang === "en" ? en : he);
+
+async function json<R>(res: Response): Promise<R> {
   const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-  if (!res.ok) throw new ApiError(data.error || `שגיאת שרת (${res.status})`, data.code);
-  return data as T;
+  if (!res.ok) throw new ApiError(data.error || t(`שגיאת שרת (${res.status})`, `Server error (${res.status})`), data.code);
+  return data as R;
 }
 
 export type Config = { mode: "live" | "demo" | "mock"; accounts: boolean; protected: boolean };

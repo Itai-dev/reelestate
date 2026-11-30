@@ -2,6 +2,8 @@ import { access } from "@/lib/access";
 import { errorMessage, fal, isFalMediaUrl, mode } from "@/lib/server";
 import { ROOMS } from "@/lib/presets";
 import { LAYOUT_RULES, LAYOUT_SHAPE, checkLayout, type Layout } from "@/lib/layout";
+import { getLang } from "@/lib/i18n-server";
+import { makeT } from "@/lib/i18n";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,13 +15,15 @@ const MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-2.5-flash";
 export async function POST(req: Request) {
   const gate = await access(req);
   if (gate instanceof Response) return gate;
+  const lang = await getLang();
+  const t = makeT(lang);
   if (mode() === "mock") return Response.json(MOCK);
-  if (mode() === "demo") return Response.json({ error: "חסר FAL_KEY" }, { status: 400 });
+  if (mode() === "demo") return Response.json({ error: t("חסר FAL_KEY", "FAL_KEY is missing") }, { status: 400 });
   const b = (await req.json().catch(() => null)) as { plan?: unknown; refs?: unknown; brief?: unknown } | null;
   const plan = isFalMediaUrl(b?.plan) ? (b!.plan as string) : null;
   const refs = Array.isArray(b?.refs) ? b!.refs.filter(isFalMediaUrl).slice(0, 5) : [];
   const brief = typeof b?.brief === "string" ? b.brief.slice(0, 1200) : "";
-  if (!plan && !refs.length && !brief) return Response.json({ error: "צריך תוכנית, רפרנס או תיאור" }, { status: 400 });
+  if (!plan && !refs.length && !brief) return Response.json({ error: t("צריך תוכנית, רפרנס או תיאור", "A floor plan, a reference or a description is needed") }, { status: 400 });
 
   const ids = ROOMS.map((r) => r.id).join(", ");
   const prompt = `You plan photoreal marketing renders for a residential real-estate project that has no photos yet.
@@ -29,12 +33,12 @@ Brief from the developer (Hebrew or English): ${brief || "-"}
 Return ONLY JSON:
 {
  "style": "English, max 60 words: the shared interior/exterior style for all renders (materials, palette, light, furniture style), taken from the references and brief",
- "spaces": [ {"room": one of [${ids}], "title": "short Hebrew name, e.g. סלון עם יציאה למרפסת", "scene": "English, max 50 words: what this render shows, camera position and view direction, key features from the plan (windows, openings, balcony, island), realistic furniture"} ]
+ "spaces": [ {"room": one of [${ids}], "title": "${lang === "en" ? "short English name, e.g. Living room opening to the balcony" : "short Hebrew name, e.g. סלון עם יציאה למרפסת"}", "scene": "English, max 50 words: what this render shows, camera position and view direction, key features from the plan (windows, openings, balcony, island), realistic furniture"} ]
 }
 Propose 4 to 8 spaces in the order of a home tour (exterior first if relevant). Only spaces that exist in the plan or brief.
 
 Add one more field to the JSON, "layout": the apartment as rectangles a 3D model can be built from, ${plan ? "measured from the floor plan (keep its proportions, room positions, doors and windows; estimate metres from typical door and bed sizes when no scale is drawn)" : "designed from the brief"}.
-${LAYOUT_RULES}
+${LAYOUT_RULES}${lang === "en" ? "\n- Write every room's \"title\" in English instead of Hebrew." : ""}
 "layout": ${LAYOUT_SHAPE}`;
 
   try {
@@ -59,10 +63,10 @@ ${LAYOUT_RULES}
       .filter((s) => s && typeof s.scene === "string")
       .slice(0, 10)
       .map((s) => ({ room: valid.has(s.room as never) ? s.room : "other", title: String(s.title ?? "").slice(0, 60), scene: String(s.scene).slice(0, 500) }));
-    if (!spaces.length && !layout) return Response.json({ error: "לא הצלחנו לזהות חללים. הוסיפו תיאור קצר ונסו שוב." }, { status: 422 });
+    if (!spaces.length && !layout) return Response.json({ error: t("לא הצלחנו לזהות חללים. הוסיפו תיאור קצר ונסו שוב.", "We couldn't identify any spaces. Add a short description and try again.") }, { status: 422 });
     return Response.json({ style: String(j.style ?? "").slice(0, 500), spaces, layout });
   } catch (e) {
-    return Response.json({ error: "לא הצלחנו לקרוא את התוכנית. נסו שוב.", detail: errorMessage(e) }, { status: 502 });
+    return Response.json({ error: t("לא הצלחנו לקרוא את התוכנית. נסו שוב.", "We couldn't read the plan. Try again."), detail: errorMessage(e, t) }, { status: 502 });
   }
 }
 

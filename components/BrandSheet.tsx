@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Brand } from "@/lib/brand";
 import { fontStack } from "@/lib/brand";
 import Thinking from "./Thinking";
+import { useT } from "@/components/Lang";
 
 type Props = {
   brand: Brand | null;
@@ -20,6 +21,7 @@ type Props = {
 
 export default function BrandPanel(p: Props) {
   const [url, setUrl] = useState("");
+  const t = useT();
   const b = p.brand;
   return (
     <div className="brand-panel">
@@ -31,25 +33,25 @@ export default function BrandPanel(p: Props) {
         }}
       >
         <label className="field">
-          <span>כתובת האתר</span>
+          <span>{t("כתובת האתר", "Website address")}</span>
           <input dir="ltr" inputMode="url" autoCapitalize="none" placeholder="yourcompany.co.il" value={url} onChange={(e) => setUrl(e.target.value)} disabled={p.busy} />
         </label>
         <button className="btn btn-primary" type="submit" disabled={p.busy || !url.trim() || !p.canRead}>
-          {b ? "קריאה מחדש" : "הבאת המיתוג"}
+          {b ? t("קריאה מחדש", "Read again") : t("הבאת המיתוג", "Get the branding")}
         </button>
       </form>
-      {!p.canRead && <p className="fine">קריאת מותג מאתר זמינה אחרי התחברות.</p>}
+      {!p.canRead && <p className="fine">{t("קריאת מותג מאתר זמינה אחרי התחברות.", "Reading a brand from a website is available after signing in.")}</p>}
       {p.error && <p className="error-inline">{p.error}</p>}
 
       {p.busy && (
         <Thinking
-          lines={["פותח את האתר", "אוסף לוגו, צבעים ופונטים", "מסתכל על התמונות באתר", "מנסח את שפת הצילום של המותג", "כמעט מוכן"]}
+          lines={[t("פותח את האתר", "Opening the website"), t("אוסף לוגו, צבעים ופונטים", "Collecting the logo, colors and fonts"), t("מסתכל על התמונות באתר", "Looking at the photos on the site"), t("מנסח את שפת הצילום של המותג", "Defining the brand's photography style"), t("כמעט מוכן", "Almost ready")]}
         />
       )}
 
       {!p.busy && !b && (
         <p className="brand-empty">
-          מדביקים קישור לאתר החברה, ואנחנו מביאים את הלוגו, הצבעים, הפונטים ושפת הצילום. הסרטון ייצא בשפה של המותג.
+          {t("מדביקים קישור לאתר החברה, ואנחנו מביאים את הלוגו, הצבעים, הפונטים ושפת הצילום. הסרטון ייצא בשפה של המותג.", "Paste a link to the company website and we'll bring in the logo, colors, fonts and photography style. The video will come out in the brand's look.")}
         </p>
       )}
 
@@ -58,7 +60,7 @@ export default function BrandPanel(p: Props) {
           <div className="kit-card" style={{ background: b.colors.primary, color: luma(b.colors.primary) }}>
             {p.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={p.logoUrl} alt={`הלוגו של ${b.name}`} />
+              <img src={p.logoUrl} alt={t(`הלוגו של ${b.name}`, `${b.name} logo`)} />
             ) : (
               <b style={{ fontFamily: fontStack(b.fonts.heading, b.fonts.headingKind) }}>{b.name}</b>
             )}
@@ -67,7 +69,7 @@ export default function BrandPanel(p: Props) {
 
           {b.vibe.length > 0 && (
             <div className="kit-row">
-              <h3>הווייב</h3>
+              <h3>{t("הווייב", "The vibe")}</h3>
               <div className="chips">
                 {b.vibe.map((v) => (
                   <span key={v} className="chip is-static">
@@ -80,7 +82,7 @@ export default function BrandPanel(p: Props) {
           )}
 
           <div className="kit-row">
-            <h3>צבעים</h3>
+            <h3>{t("צבעים", "Colors")}</h3>
             <div className="swatches">
               {b.colors.palette.map((c) => (
                 <button
@@ -88,32 +90,32 @@ export default function BrandPanel(p: Props) {
                   type="button"
                   className="swatch"
                   aria-pressed={b.colors.primary === c}
-                  aria-label={`צבע ראשי ${c}`}
+                  aria-label={t(`צבע ראשי ${c}`, `Primary color ${c}`)}
                   style={{ background: c }}
                   onClick={() => p.onChange({ colors: { ...b.colors, primary: c } })}
                 />
               ))}
-              <label className="swatch swatch-pick" aria-label="צבע אחר">
+              <label className="swatch swatch-pick" aria-label={t("צבע אחר", "Another color")}>
                 <input type="color" value={b.colors.primary} onChange={(e) => p.onChange({ colors: { ...b.colors, primary: e.target.value } })} />+
               </label>
             </div>
-            <p className="fine">הצבע המסומן צובע את כרטיס הסיום ואת הסימון ליד שם החלל.</p>
+            <p className="fine">{t("הצבע המסומן צובע את כרטיס הסיום ואת הסימון ליד שם החלל.", "The selected color is used for the end card and the accent next to the space name.")}</p>
           </div>
 
           <div className="kit-row">
-            <h3>פונטים</h3>
+            <h3>{t("פונטים", "Fonts")}</h3>
             <p className="kit-font" style={{ fontFamily: fontStack(b.fonts.heading, b.fonts.headingKind) }}>
               {b.name}
             </p>
             <p className="fine" dir="ltr">
               {[b.fonts.heading, b.fonts.body].filter((f, i, a) => f && a.indexOf(f) === i).join(" · ") || "—"}
             </p>
-            <p className="fine">פונט שלא זמין בעברית או ב-Google Fonts מוחלף בפונט עברי מאותו סגנון.</p>
+            <p className="fine">{t("פונט שלא זמין בעברית או ב-Google Fonts מוחלף בפונט עברי מאותו סגנון.", "A font that isn't available in Hebrew or on Google Fonts is replaced with a Hebrew font in the same style.")}</p>
           </div>
 
           {b.images.length > 0 && (
             <div className="kit-row">
-              <h3>שפת הצילום</h3>
+              <h3>{t("שפת הצילום", "Photography style")}</h3>
               <div className="kit-images">
                 {b.images.slice(0, 4).map((src) => (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -130,15 +132,15 @@ export default function BrandPanel(p: Props) {
 
           <label className="toggle">
             <span>
-              <b>וידאו בשפת הצילום של המותג</b>
-              <small>האור, הצבע והאווירה נכנסים לווידאו</small>
+              <b>{t("וידאו בשפת הצילום של המותג", "Video in the brand's photography style")}</b>
+              <small>{t("האור, הצבע והאווירה נכנסים לווידאו", "The light, color and mood carry into the video")}</small>
             </span>
             <input type="checkbox" role="switch" checked={b.applyPrompt} onChange={(e) => p.onChange({ applyPrompt: e.target.checked })} />
           </label>
           <label className="toggle">
             <span>
-              <b>גוון צבע של המותג</b>
-              <small>חם או קר, רווי או עדין, על כל ה-⁠Reel</small>
+              <b>{t("גוון צבע של המותג", "Brand color grade")}</b>
+              <small>{t("חם או קר, רווי או עדין, על כל ה-⁠Reel", "Warm or cool, saturated or soft, across the whole Reel")}</small>
             </span>
             <input type="checkbox" role="switch" checked={b.applyGrade} onChange={(e) => p.onChange({ applyGrade: e.target.checked })} />
           </label>
@@ -146,10 +148,10 @@ export default function BrandPanel(p: Props) {
           <div className="ed-tools">
             <label className="btn btn-quiet btn-small">
               <input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" hidden onChange={(e) => e.target.files?.[0] && p.onLogo(e.target.files[0])} />
-              החלפת לוגו
+              {t("החלפת לוגו", "Replace logo")}
             </label>
             <button type="button" className="btn btn-quiet btn-small is-danger" onClick={p.onRemove}>
-              הסרת המותג
+              {t("הסרת המותג", "Remove brand")}
             </button>
           </div>
         </div>

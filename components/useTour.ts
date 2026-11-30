@@ -5,6 +5,7 @@ import { ApiError, checkGeneration, fetchVideo, startGeneration, startTourImage,
 import { load, remove, save } from "@/lib/store";
 import { cropToFrame, decode, preparePano } from "@/lib/image";
 import { roomById, type ModelKey, type TourKey } from "@/lib/presets";
+import { label, makeT } from "@/lib/i18n";
 import {
   APPROACH,
   APPROACH_PROMPT,
@@ -31,6 +32,7 @@ import {
   type TourLink,
   type TourSpace,
 } from "@/lib/tour";
+import { useLang } from "./Lang";
 import { refreshMe } from "./SiteNav";
 import type { Shot } from "./types";
 
@@ -69,6 +71,11 @@ export function useTour(a: Args) {
   ref.current = tour;
   const args = useRef(a);
   args.current = a;
+  const lang = useLang();
+  const tr = useRef(makeT(lang));
+  tr.current = makeT(lang);
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const starting = useRef(new Set<string>());
   const fetching = useRef(new Set<string>());
   const uploaded = useRef(new Map<string, { url: string; at: number }>());
@@ -91,13 +98,13 @@ export function useTour(a: Args) {
     if (!saved) return;
     // a request that was cut off mid-way is not started again by itself
     let t = saved;
-    for (const { key, asset } of assets(saved)) if (asset.status === "preparing") t = withAsset(t, key, { status: "error", error: "היצירה נקטעה" });
+    for (const { key, asset } of assets(saved)) if (asset.status === "preparing") t = withAsset(t, key, { status: "error", error: tr.current("היצירה נקטעה", "Generation was interrupted") });
     const found: Record<string, string> = {};
     for (const { key } of tourFiles(t)) {
       if (key.startsWith("base:")) continue; // an upload as it came in: kept, never shown
       const blob = await load<Blob>(localKey(key));
       if (blob) found[key] = URL.createObjectURL(blob);
-      else if (key !== OVERVIEW) t = withAsset(t, key, { status: "error", error: "הקובץ לא נמצא במכשיר הזה" });
+      else if (key !== OVERVIEW) t = withAsset(t, key, { status: "error", error: tr.current("הקובץ לא נמצא במכשיר הזה", "The file isn't on this device") });
     }
     setUrls(found);
     setTour(t);
@@ -111,7 +118,7 @@ export function useTour(a: Args) {
     const hit = uploaded.current.get(name);
     if (hit && Date.now() - hit.at < 20 * 60_000) return hit.url;
     const b = await blob();
-    if (!b) throw new Error("התמונה חסרה");
+    if (!b) throw new Error(tr.current("התמונה חסרה", "The image is missing"));
     const url = await uploadImage(b);
     uploaded.current.set(name, { url, at: Date.now() });
     return url;
@@ -147,7 +154,7 @@ export function useTour(a: Args) {
         if (!space) return;
         if (light === "day" && space.upload) {
           const base = await load<Blob>(localKey(baseKey(id)));
-          if (!base) throw new Error("תמונת ה-360° שהועלתה לא נמצאת במכשיר הזה");
+          if (!base) throw new Error(tr.current("תמונת ה-360° שהועלתה לא נמצאת במכשיר הזה", "The uploaded 360° image isn't on this device"));
           if (!space.finish) {
             // shown as it is: nothing to make, and nothing to pay for
             await save(localKey(key), base);
@@ -170,7 +177,7 @@ export function useTour(a: Args) {
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       if (code === "no_credits" || code === "auth") args.current.onBlocked(code);
-      patch(key, { status: "error", error: code === "no_credits" ? "נגמרו הקרדיטים" : code === "auth" ? "צריך להתחבר" : e instanceof Error ? e.message : "היצירה נכשלה" });
+      patch(key, { status: "error", error: code === "no_credits" ? tr.current("נגמרו הקרדיטים", "Out of credits") : code === "auth" ? tr.current("צריך להתחבר", "Sign in to continue") : e instanceof Error ? e.message : tr.current("היצירה נכשלה", "Generation failed") });
     } finally {
       starting.current.delete(key);
     }
@@ -218,7 +225,7 @@ export function useTour(a: Args) {
                     fetching.current.delete(key);
                   }
                 } else if (st.status === "error") {
-                  patch(key, { status: "error", requestId: undefined, error: st.refunded ? `${st.error}. הקרדיט הוחזר.` : st.error });
+                  patch(key, { status: "error", requestId: undefined, error: st.refunded ? tr.current(`${st.error}. הקרדיט הוחזר.`, `${st.error}. Your credit was refunded.`) : st.error });
                   if (st.refunded) refreshMe();
                 }
               } catch {
@@ -298,11 +305,11 @@ export function useTour(a: Args) {
           for (const l of ["day", ...plan.lights] as TourLight[]) {
             if (!panos[l] || panos[l]!.status === "error") panos[l] = { ...WAITING };
           }
-          const fallback = `חלל ${spaces.length + 1}`;
+          const fallback = tr.current(`חלל ${spaces.length + 1}`, `Space ${spaces.length + 1}`);
           spaces.push({
             id,
             room: old?.room ?? shot?.room ?? "other",
-            title: old?.title ?? (up ? up.title.trim() || fallback : shot!.room === "other" ? fallback : roomById(shot!.room).he),
+            title: old?.title ?? (up ? up.title.trim() || fallback : shot!.room === "other" ? fallback : label(langRef.current, roomById(shot!.room))),
             yaw: old?.yaw ?? 0,
             panos,
             links: old?.links ?? [],

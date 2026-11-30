@@ -3,11 +3,20 @@ import "./globals.css";
 import Link from "next/link";
 import SiteNav from "@/components/SiteNav";
 import Logo from "@/components/Logo";
+import { LangProvider, LangSwitch } from "@/components/Lang";
+import { dirOf, makeT } from "@/lib/i18n";
+import { getLang } from "@/lib/i18n-server";
 
-export const metadata: Metadata = {
-  title: "Reel Estate — מתמונות של נכס לסרטון",
-  description: "מעלים תמונות של נכס ומקבלים סרטון שמראה את החלל, עם תנועת מצלמה, אור ומיתוג.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = makeT(await getLang());
+  return {
+    title: t("Reel Estate — מתמונות של נכס לסרטון", "Reel Estate — from property photos to video"),
+    description: t(
+      "מעלים תמונות של נכס ומקבלים סרטון שמראה את החלל, עם תנועת מצלמה, אור ומיתוג.",
+      "Upload photos of a property and get a video that shows the space, with camera motion, light and branding.",
+    ),
+  };
+}
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -15,9 +24,11 @@ export const viewport: Viewport = {
   themeColor: "#f3efe7",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const lang = await getLang();
+  const t = makeT(lang);
   return (
-    <html lang="he" dir="rtl">
+    <html lang={lang} dir={dirOf(lang)}>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
@@ -27,14 +38,17 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        <LangProvider lang={lang}>
         <SiteNav />
         {children}
         <footer className="site-foot">
           <span className="foot-logo"><Logo size={20} /></span>
-          <Link href="/pricing">מחירים</Link>
-          <Link href="/terms">תנאי שימוש</Link>
-          <Link href="/privacy">פרטיות</Link>
+          <Link href="/pricing">{t("מחירים", "Pricing")}</Link>
+          <Link href="/terms">{t("תנאי שימוש", "Terms")}</Link>
+          <Link href="/privacy">{t("פרטיות", "Privacy")}</Link>
+          <LangSwitch />
         </footer>
+        </LangProvider>
       </body>
     </html>
   );

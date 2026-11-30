@@ -4,6 +4,7 @@ import { cache } from "react";
 import { authConfigured, supabaseAdmin } from "@/lib/supabase";
 import { viewOf, type Tour, type ViewEntry, type ViewSpace } from "@/lib/tour";
 import TourPage from "./TourPage";
+import { getT } from "@/lib/i18n-server";
 
 export const dynamic = "force-dynamic";
 
@@ -82,11 +83,12 @@ function site(v: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const t = await read((await params).id);
-  if (!t) return { title: "סיור אינטראקטיבי", robots: { index: false } };
+  const tr = await getT();
+  if (!t) return { title: tr("סיור אינטראקטיבי", "Interactive tour"), robots: { index: false } };
   const where = [t.name, t.location].filter(Boolean).join(", ");
   return {
-    title: where ? `${where} — סיור אינטראקטיבי` : "סיור אינטראקטיבי",
-    description: "מסתובבים בנכס: מבט 360° בכל חלל, מעבר בין החללים ותצוגת תאורה מבוקר עד לילה.",
+    title: where ? tr(`${where} — סיור אינטראקטיבי`, `${where} — Interactive tour`) : tr("סיור אינטראקטיבי", "Interactive tour"),
+    description: tr("מסתובבים בנכס: מבט 360° בכל חלל, מעבר בין החללים ותצוגת תאורה מבוקר עד לילה.", "Walk through the property: a 360° view of every space, moving from space to space, and a lighting preview from morning to night."),
     // shared by link; the owner decides where it appears
     robots: { index: false },
   };

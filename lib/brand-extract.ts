@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { parse, type HTMLElement } from "node-html-parser";
 import { HEX, NO_GRADE, contrast, hsl, rgbToHex, type Brand, type FontKind, type Grade } from "./brand";
 import { fal } from "./server";
+import { makeT, type Lang, type T } from "./i18n";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 ReelEstateBrandReader/1.0";
@@ -38,23 +39,23 @@ function privateIp(ip: string) {
   return v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb");
 }
 
-async function assertPublic(u: URL) {
-  if (u.protocol !== "https:" && u.protocol !== "http:") throw new BrandError("רק כתובות http או https");
-  if (u.port && u.port !== "80" && u.port !== "443") throw new BrandError("הכתובת לא נתמכת");
-  if (u.username || u.password) throw new BrandError("הכתובת לא נתמכת");
+async function assertPublic(u: URL, t: T) {
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new BrandError(t("רק כתובות http או https", "Only http or https addresses"));
+  if (u.port && u.port !== "80" && u.port !== "443") throw new BrandError(t("הכתובת לא נתמכת", "This address isn't supported"));
+  if (u.username || u.password) throw new BrandError(t("הכתובת לא נתמכת", "This address isn't supported"));
   const host = u.hostname.replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new BrandError("הכתובת לא נתמכת");
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new BrandError(t("הכתובת לא נתמכת", "This address isn't supported"));
   const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
-  if (!addrs.length) throw new BrandError("לא מצאנו את האתר. בדקו שהכתובת נכונה.");
-  if (addrs.some((a) => privateIp(a.address))) throw new BrandError("הכתובת לא נתמכת");
+  if (!addrs.length) throw new BrandError(t("לא מצאנו את האתר. בדקו שהכתובת נכונה.", "We couldn't find the site. Check that the address is correct."));
+  if (addrs.some((a) => privateIp(a.address))) throw new BrandError(t("הכתובת לא נתמכת", "This address isn't supported"));
 }
 
 type Got = { url: URL; type: string; body: Uint8Array };
 
-async function safeFetch(start: string | URL, maxBytes: number, timeoutMs = 9000): Promise<Got> {
+async function safeFetch(start: string | URL, maxBytes: number, timeoutMs = 9000, t: T = makeT("he")): Promise<Got> {
   let url = new URL(start);
   for (let hop = 0; hop < 5; hop++) {
-    await assertPublic(url);
+    await assertPublic(url, t);
     const res = await fetch(url, {
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
@@ -64,7 +65,7 @@ async function safeFetch(start: string | URL, maxBytes: number, timeoutMs = 9000
       url = new URL(res.headers.get("location")!, url);
       continue;
     }
-    if (!res.ok || !res.body) throw new BrandError(`האתר החזיר שגיאה (${res.status})`);
+    if (!res.ok || !res.body) throw new BrandError(t(`האתר החזיר שגיאה (${res.status})`, `The site returned an error (${res.status})`));
     const reader = res.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -85,7 +86,7 @@ async function safeFetch(start: string | URL, maxBytes: number, timeoutMs = 9000
     }
     return { url, type: res.headers.get("content-type") ?? "", body };
   }
-  throw new BrandError("יותר מדי הפניות");
+  throw new BrandError(t("יותר מדי הפניות", "Too many redirects"));
 }
 
 const text = (b: Uint8Array) => new TextDecoder("utf-8", { fatal: false }).decode(b);
@@ -374,13 +375,14 @@ type Vision = {
 
 const VISION_MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-2.5-flash";
 
-async function lookAt(images: string[], facts: string): Promise<Vision | null> {
+async function lookAt(images: string[], facts: string, lang: Lang): Promise<Vision | null> {
+  const en = lang === "en";
   const prompt = `You are a brand designer preparing a property-video template for a real-estate company.
 Look at the images from the company's website and at the facts below. Return ONLY a JSON object with:
 {
  "name": brand name as written on the site,
- "vibe": 3 to 5 short Hebrew adjectives for the brand look (e.g. "יוקרתי", "חם", "מינימליסטי"),
- "tone": one Hebrew sentence (max 18 words) describing the brand's visual language and voice,
+ "vibe": 3 to 5 short ${en ? "English" : "Hebrew"} adjectives for the brand look (e.g. ${en ? `"Luxurious", "Warm", "Minimalist"` : `"יוקרתי", "חם", "מינימליסטי"`}),
+ "tone": one ${en ? "English" : "Hebrew"} sentence (max 18 words) describing the brand's visual language and voice,
  "photoStyle": English, max 40 words, how this brand's photography looks so a video model can match it: light, colour grade, styling, mood, lens feel. No brand names, no text, no people,
  "grade": {"warmth": -1..1, "saturation": -1..1, "contrast": -1..1, "brightness": -1..1} (0 = neutral, keep values modest),
  "primary": main brand colour as #rrggbb (prefer one from the candidates),
@@ -416,23 +418,24 @@ const clamp1 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Ma
 
 // ---------- public ----------
 
-export function normalizeUrl(input: string) {
+export function normalizeUrl(input: string, t: T = makeT("he")) {
   let v = input.trim();
-  if (!v) throw new BrandError("חסרה כתובת");
+  if (!v) throw new BrandError(t("חסרה כתובת", "Enter a website address"));
   if (!/^https?:\/\//i.test(v)) v = `https://${v}`;
   try {
     return new URL(v);
   } catch {
-    throw new BrandError("הכתובת לא תקינה");
+    throw new BrandError(t("הכתובת לא תקינה", "The address isn't valid"));
   }
 }
 
-export async function extractBrand(input: string): Promise<{ brand: Brand; logo: string | null }> {
-  const start = normalizeUrl(input);
-  const page = await safeFetch(start, 1_800_000).catch((e) => {
-    throw e instanceof BrandError ? e : new BrandError("לא הצלחנו לפתוח את האתר");
+export async function extractBrand(input: string, lang: Lang = "he"): Promise<{ brand: Brand; logo: string | null }> {
+  const t = makeT(lang);
+  const start = normalizeUrl(input, t);
+  const page = await safeFetch(start, 1_800_000, 9000, t).catch((e) => {
+    throw e instanceof BrandError ? e : new BrandError(t("לא הצלחנו לפתוח את האתר", "We couldn't open the site"));
   });
-  if (!/html/i.test(page.type) && !/<html/i.test(text(page.body.subarray(0, 400)))) throw new BrandError("הכתובת לא מובילה לעמוד אינטרנט");
+  if (!/html/i.test(page.type) && !/<html/i.test(text(page.body.subarray(0, 400)))) throw new BrandError(t("הכתובת לא מובילה לעמוד אינטרנט", "The address doesn't lead to a web page"));
   const html = text(page.body);
   const base = page.url;
   const root = parse(html, { comment: false, blockTextElements: { script: true, style: true, noscript: false, pre: false } });
@@ -475,7 +478,7 @@ export async function extractBrand(input: string): Promise<{ brand: Brand; logo:
     .join("\n");
 
   const [vision, logo] = await Promise.all([
-    images.length ? lookAt(images, facts) : lookAt([], facts),
+    images.length ? lookAt(images, facts, lang) : lookAt([], facts, lang),
     logoRef ? fetchLogo(logoRef) : Promise.resolve(null),
   ]);
 

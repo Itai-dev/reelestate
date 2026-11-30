@@ -22,6 +22,8 @@ import {
 import Link from "next/link";
 import { cropToFrame, normalize } from "@/lib/image";
 import { CREDITS_PER_CLIP, CREDITS_PER_EDIT, CREDITS_PER_RENDER } from "@/lib/plans";
+import { label, makeT } from "@/lib/i18n";
+import { useLang, useT } from "./Lang";
 import { refreshMe, useMe } from "./SiteNav";
 import { load, remove, save } from "@/lib/store";
 import {
@@ -116,8 +118,11 @@ const DEFAULT_SETTINGS: Settings = { aspect: "9:16", layout: "full", pace: "calm
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const BUSY = new Set(["preparing", "queued", "rendering"]);
+const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export default function Studio() {
+  const lang = useLang();
+  const t = useMemo(() => makeT(lang), [lang]);
   const [hydrated, setHydrated] = useState(false);
   const [config, setConfig] = useState<Config | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
@@ -183,11 +188,11 @@ export default function Studio() {
       setNotice(
         code === "no_credits" ? (
           <>
-            נגמרו הקרדיטים. <Link href="/pricing">להוספת קרדיטים</Link>
+            {t("נגמרו הקרדיטים.", "You're out of credits.")} <Link href="/pricing">{t("להוספת קרדיטים", "Add credits")}</Link>
           </>
         ) : (
           <>
-            צריך להתחבר כדי ליצור סיור. <Link href="/login?next=/studio">התחברות</Link>
+            {t("צריך להתחבר כדי ליצור סיור.", "Sign in to create a tour.")} <Link href="/login?next=/studio">{t("התחברות", "Sign in")}</Link>
           </>
         ),
       ),
@@ -265,7 +270,7 @@ export default function Studio() {
         const lg = await load<Blob>("logo");
         if (lg) setLogo({ blob: lg, url: URL.createObjectURL(lg) });
         const mu = await load<Blob>("music");
-        if (mu) setMusic({ blob: mu, url: URL.createObjectURL(mu), name: saved.musicName ?? "מוזיקה" });
+        if (mu) setMusic({ blob: mu, url: URL.createObjectURL(mu), name: saved.musicName ?? t("מוזיקה", "Music") });
         await tourApi.open(saved.tour);
       }
       setHydrated(true);
@@ -326,7 +331,7 @@ export default function Studio() {
       setAdding((n) => n - 1);
     }
     setAdding(0);
-    if (failed) setNotice(`${failed} תמונות לא נפתחו. HEIC נפתח רק בספארי; אפשר לשמור כ-JPG ולנסות שוב.`);
+    if (failed) setNotice(t(`${failed} תמונות לא נפתחו. HEIC נפתח רק בספארי; אפשר לשמור כ-JPG ולנסות שוב.`, `${pl(failed, "photo", "photos")} couldn't be opened. HEIC only opens in Safari; save as JPG and try again.`));
   };
 
   // something typed or attached on the landing page starts the project
@@ -501,7 +506,7 @@ export default function Studio() {
       setInfo((i) => ({ ...i, brand: b.colors.primary, website: b.host }));
       if (data) setLogoBlob(await (await fetch(data)).blob());
     } catch (e) {
-      setBrandError(e instanceof Error ? e.message : "לא הצלחנו לקרוא את האתר");
+      setBrandError(e instanceof Error ? e.message : t("לא הצלחנו לקרוא את האתר", "We couldn't read the website"));
     }
     setBrandBusy(false);
   };
@@ -547,16 +552,16 @@ export default function Studio() {
       if (code === "no_credits")
         setNotice(
           <>
-            נגמרו הקרדיטים. <Link href="/pricing">להוספת קרדיטים</Link>
+            {t("נגמרו הקרדיטים.", "You're out of credits.")} <Link href="/pricing">{t("להוספת קרדיטים", "Add credits")}</Link>
           </>,
         );
       if (code === "auth")
         setNotice(
           <>
-            צריך להתחבר כדי ליצור וידאו. <Link href="/login?next=/studio">התחברות</Link>
+            {t("צריך להתחבר כדי ליצור וידאו.", "Sign in to create video.")} <Link href="/login?next=/studio">{t("התחברות", "Sign in")}</Link>
           </>,
         );
-      update(id, { status: code === "no_credits" || code === "auth" ? "idle" : "error", error: e instanceof Error ? e.message : "היצירה נכשלה" });
+      update(id, { status: code === "no_credits" || code === "auth" ? "idle" : "error", error: e instanceof Error ? e.message : t("היצירה נכשלה", "Generation failed") });
     }
   };
 
@@ -564,14 +569,14 @@ export default function Studio() {
   const editClip = async (id: string, prompt: string, label: string) => {
     const s = shotsRef.current.find((x) => x.id === id);
     if (!s?.videoUrl) return;
-    const versions = s.versions?.length ? s.versions : [{ url: s.videoUrl, label: "מקור" }];
+    const versions = s.versions?.length ? s.versions : [{ url: s.videoUrl, label: t("מקור", "Original") }];
     update(id, { versions, editError: undefined });
     try {
       const requestId = await startEdit(s.videoUrl, prompt);
       update(id, { status: "queued", requestId, modelKey: "edit720", pendingSig: s.genSig, editLabel: label, position: undefined });
       refreshMe();
     } catch (e) {
-      update(id, { editError: e instanceof Error ? e.message : "העריכה נכשלה" });
+      update(id, { editError: e instanceof Error ? e.message : t("העריכה נכשלה", "The edit failed") });
     }
   };
 
@@ -583,7 +588,7 @@ export default function Studio() {
       const r = await writeScript({
         info: { name: info.name, location: info.location, price: info.price, cta: info.cta },
         brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
-        rooms: list.map((s) => (s.room === "other" ? "חלל" : ROOMS.find((x) => x.id === s.room)!.he)),
+        rooms: list.map((s) => (s.room === "other" ? t("חלל", "Space") : label(lang, ROOMS.find((x) => x.id === s.room)!))),
         style: settingsRef.current.textStyle ?? "bold",
       });
       setInfo((i) => ({ ...i, hook: r.hook || i.hook, cta: i.cta || r.cta }));
@@ -592,7 +597,7 @@ export default function Studio() {
         return k >= 0 && r.captions[k] ? { ...s, caption: r.captions[k] } : s;
       }));
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "לא הצלחנו לכתוב טקסטים");
+      setNotice(e instanceof Error ? e.message : t("לא הצלחנו לכתוב טקסטים", "We couldn't write the text"));
     }
     setWriting(false);
   };
@@ -616,7 +621,7 @@ export default function Studio() {
         pace: settings.pace,
         labels: settings.labels,
         texts: { hook: info.hook, name: info.name, location: info.location, price: info.price, cta: info.cta, phone: info.phone, website: info.website },
-        shots: list.map((s, i) => ({ shot: i + 1, room: ROOMS.find((x) => x.id === s.room)?.he, caption: s.caption, hasVideo: s.status === "done" })),
+        shots: list.map((s, i) => ({ shot: i + 1, room: label(lang, ROOMS.find((x) => x.id === s.room) ?? ROOMS[ROOMS.length - 1]), caption: s.caption, hasVideo: s.status === "done" })),
       };
       const { actions, reply } = await understand(text, state);
       let clips = 0;
@@ -636,10 +641,10 @@ export default function Studio() {
           }
         }
       }
-      if (!actions.length) setC({ state: "error", reply: reply || "לא הבנתי מה לשנות. נסו לנסח אחרת." });
-      else setC({ state: "done", reply: (reply || "עודכן") + (clips ? ` (${clips} קליפים בעריכה, כדקה)` : ""), canUndo: true });
+      if (!actions.length) setC({ state: "error", reply: reply || t("לא הבנתי מה לשנות. נסו לנסח אחרת.", "I didn't catch what to change. Try rephrasing.") });
+      else setC({ state: "done", reply: (reply || t("עודכן", "Updated")) + (clips ? t(` (${clips} קליפים בעריכה, כדקה)`, ` (editing ${pl(clips, "clip", "clips")}, about a minute)`) : ""), canUndo: true });
     } catch (e) {
-      setC({ state: "error", reply: e instanceof Error ? e.message : "השינוי נכשל" });
+      setC({ state: "error", reply: e instanceof Error ? e.message : t("השינוי נכשל", "The change failed") });
     }
   };
 
@@ -649,7 +654,7 @@ export default function Studio() {
     setInfo(snap.info);
     setSettings(snap.settings);
     setShots((prev) => prev.map((s) => ({ ...s, caption: snap.captions[s.id], videoUrl: snap.videos[s.id] ?? s.videoUrl })));
-    setChanges((c) => c.map((x) => (x.id === id ? { ...x, canUndo: false, reply: "בוטל" } : x)));
+    setChanges((c) => c.map((x) => (x.id === id ? { ...x, canUndo: false, reply: t("בוטל", "Undone") } : x)));
   };
 
   const generateAll = () => {
@@ -677,13 +682,13 @@ export default function Studio() {
                   videoUrl: st.videoUrl,
                   genSig: s.pendingSig,
                   editError: undefined,
-                  versions: isEdit ? [...(s.versions ?? []), { url: st.videoUrl, label: s.editLabel ?? "עריכה" }] : [{ url: st.videoUrl, label: "מקור" }],
+                  versions: isEdit ? [...(s.versions ?? []), { url: st.videoUrl, label: s.editLabel ?? t("עריכה", "Edit") }] : [{ url: st.videoUrl, label: t("מקור", "Original") }],
                 });
               } else if (s.modelKey!.startsWith("edit")) {
-                update(s.id, { status: "done", editError: st.refunded ? `${st.error}. הקרדיט הוחזר.` : st.error });
+                update(s.id, { status: "done", editError: st.refunded ? t(`${st.error}. הקרדיט הוחזר.`, `${st.error}. Your credit was refunded.`) : st.error });
                 if (st.refunded) refreshMe();
               } else {
-                update(s.id, { status: "error", error: st.refunded ? `${st.error}. הקרדיטים הוחזרו.` : st.error });
+                update(s.id, { status: "error", error: st.refunded ? t(`${st.error}. הקרדיטים הוחזרו.`, `${st.error}. Your credits were refunded.`) : st.error });
                 if (st.refunded) refreshMe();
               }
             } catch {
@@ -698,7 +703,7 @@ export default function Studio() {
     tick();
     const iv = setInterval(tick, 4000);
     return () => clearInterval(iv);
-  }, [live, update]);
+  }, [live, update, t]);
 
   // download finished clips once, keep them in the browser for export
   useEffect(() => {
@@ -718,7 +723,7 @@ export default function Studio() {
             return { ...m, [s.id]: { ...prev, vid: URL.createObjectURL(blob) } };
           });
         })
-        .catch(() => setNotice("קליפ אחד לא ירד למכשיר. רעננו את העמוד כדי לנסות שוב."))
+        .catch(() => setNotice(t("קליפ אחד לא ירד למכשיר. רעננו את העמוד כדי לנסות שוב.", "One clip didn't download to this device. Refresh the page to try again.")))
         .finally(() => downloading.current.delete(s.id));
     }
   }, [shots]);
@@ -741,6 +746,10 @@ export default function Studio() {
   const brandReady = live && !locked && (!accounts || signedIn);
   const shown = shots.find((s) => s.id === (openShot ?? lastShot));
   const shownIndex = shown ? shots.indexOf(shown) : 0;
+  const roomName = (id: RoomId) => {
+    const r = ROOMS.find((x) => x.id === id);
+    return r ? label(lang, r) : undefined;
+  };
   const isStale = (s: Shot) => s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style);
   const openCard = (id: string) => {
     setLastShot(id);
@@ -778,9 +787,9 @@ export default function Studio() {
 
   const done = { photos: shots.length > 0, brand: Boolean(brand || info.name || logo), video: shots.length > 0 && readyCount === shots.length };
   const STEPS = [
-    { id: "photos", label: "תמונות", sub: shots.length ? `${shots.length} חללים` : "מעלים את הנכס" },
-    { id: "brand", label: "מותג ופרטים", sub: brand ? brand.name : info.name || "לוגו, צבעים, טקסט" },
-    { id: "video", label: "סרטון", sub: live ? `${readyCount}/${shots.length || 0} קליפים` : "תצוגה מקדימה" },
+    { id: "photos", label: t("תמונות", "Photos"), sub: shots.length ? t(`${shots.length} חללים`, pl(shots.length, "space", "spaces")) : t("מעלים את הנכס", "Upload the property") },
+    { id: "brand", label: t("מותג ופרטים", "Brand & details"), sub: brand ? brand.name : info.name || t("לוגו, צבעים, טקסט", "Logo, colors, text") },
+    { id: "video", label: t("סרטון", "Video"), sub: live ? t(`${readyCount}/${shots.length || 0} קליפים`, `${readyCount}/${shots.length || 0} clips`) : t("תצוגה מקדימה", "Preview") },
   ] as const;
 
   const stepIndex = STEPS.findIndex((x) => x.id === step);
@@ -788,14 +797,14 @@ export default function Studio() {
   const genProgress = genTotal ? (genTotal - busyCount + 0.15) / genTotal : 0;
   const GEN_LINES = useMemo(
     () => [
-      `יוצר וידאו ל-${busyCount} חללים`,
-      "לומד את עומק החלל",
-      "מתכנן את תנועת המצלמה",
-      "מרנדר אור וצללים",
-      "שומר על קווים ישרים ועל הרהיטים במקום",
-      "כל קליפ לוקח בין דקה לחמש דקות",
+      t(`יוצר וידאו ל-${busyCount} חללים`, `Creating video for ${pl(busyCount, "space", "spaces")}`),
+      t("לומד את עומק החלל", "Reading the depth of the space"),
+      t("מתכנן את תנועת המצלמה", "Planning the camera move"),
+      t("מרנדר אור וצללים", "Rendering light and shadow"),
+      t("שומר על קווים ישרים ועל הרהיטים במקום", "Keeping lines straight and furniture in place"),
+      t("כל קליפ לוקח בין דקה לחמש דקות", "Each clip takes one to five minutes"),
     ],
-    [busyCount],
+    [busyCount, t],
   );
 
   // one main action per step
@@ -803,51 +812,51 @@ export default function Studio() {
   if (step === "photos") {
     primary = shots.length ? (
       <button type="button" className="btn btn-primary" onClick={() => go("brand")}>
-        המשך למותג <IconChevron />
+        {t("המשך למותג", "Continue to brand")} <IconChevron />
       </button>
     ) : (
       <button type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
-        בחירת תמונות
+        {t("בחירת תמונות", "Choose photos")}
       </button>
     );
   } else if (step === "brand") {
     primary = (
       <button type="button" className="btn btn-primary" onClick={() => go("video")} disabled={!shots.length}>
-        המשך לסרטון <IconChevron />
+        {t("המשך לסרטון", "Continue to video")} <IconChevron />
       </button>
     );
   } else if (!live || !toGenerate.length) {
     primary = (
       <button type="button" className="btn btn-primary" onClick={() => setPlayer(true)} disabled={!shots.length || busyCount > 0}>
-        {busyCount ? `יוצר ${busyCount} קליפים…` : readyCount ? "צפייה וייצוא" : "צפייה בתצוגה מקדימה"}
+        {busyCount ? t(`יוצר ${busyCount} קליפים…`, `Creating ${pl(busyCount, "clip", "clips")}…`) : readyCount ? t("צפייה וייצוא", "Watch & export") : t("צפייה בתצוגה מקדימה", "Watch the preview")}
       </button>
     );
   } else if (accounts && !signedIn) {
     primary = (
       <Link className="btn btn-primary" href="/login?next=/studio">
-        התחברות כדי ליצור וידאו
+        {t("התחברות כדי ליצור וידאו", "Sign in to create video")}
       </Link>
     );
   } else if (accounts && creditsNeeded > balance) {
     primary = (
       <Link className="btn btn-primary" href="/pricing">
-        חסרים {creditsNeeded - balance} קרדיטים
+        {t(`חסרים ${creditsNeeded - balance} קרדיטים`, `${pl(creditsNeeded - balance, "credit", "credits")} short`)}
       </Link>
     );
   } else {
     primary = (
       <button type="button" className="btn btn-primary" onClick={generateAll} disabled={locked}>
-        יצירת וידאו ל-{toGenerate.length} חללים
+        {t(`יצירת וידאו ל-${toGenerate.length} חללים`, `Create video for ${pl(toGenerate.length, "space", "spaces")}`)}
       </button>
     );
   }
   const costNote =
-    step === "video" && live && toGenerate.length > 0 ? (accounts ? `${creditsNeeded} קרדיטים${signedIn ? `, יתרה ${balance}` : ""}` : `~$${cost.toFixed(2)}`) : null;
+    step === "video" && live && toGenerate.length > 0 ? (accounts ? t(`${creditsNeeded} קרדיטים${signedIn ? `, יתרה ${balance}` : ""}`, `${pl(creditsNeeded, "credit", "credits")}${signedIn ? `, balance ${balance}` : ""}`) : `~$${cost.toFixed(2)}`) : null;
 
   return (
     <div className="app">
-      {config?.mode === "demo" && <p className="mode">מצב דמו: התצוגה המקדימה מזיזה את התמונות בלבד. כדי לייצר וידאו AI מוסיפים מפתח FAL_KEY בהגדרות השרת.</p>}
-      {config?.mode === "mock" && <p className="mode">מצב בדיקה: הקליפים מדומים ולא עולים כסף.</p>}
+      {config?.mode === "demo" && <p className="mode">{t("מצב דמו: התצוגה המקדימה מזיזה את התמונות בלבד. כדי לייצר וידאו AI מוסיפים מפתח FAL_KEY בהגדרות השרת.", "Demo mode: the preview only moves the photos. To generate AI video, add a FAL_KEY in the server settings.")}</p>}
+      {config?.mode === "mock" && <p className="mode">{t("מצב בדיקה: הקליפים מדומים ולא עולים כסף.", "Test mode: clips are simulated and cost nothing.")}</p>}
 
       {locked && (
         <form
@@ -860,18 +869,18 @@ export default function Studio() {
           }}
         >
           <label className="field">
-            <span>סיסמת גישה ליצירת וידאו</span>
+            <span>{t("סיסמת גישה ליצירת וידאו", "Access password for video generation")}</span>
             <input name="pw" type="password" autoComplete="current-password" />
           </label>
           <button className="btn btn-dark" type="submit">
-            כניסה
+            {t("כניסה", "Enter")}
           </button>
         </form>
       )}
 
       {hydrated && !user && shots.length > 0 && (
         <div className="notice notice-save">
-          <span>הפרויקט נשמר כרגע רק בדפדפן הזה. התחברו כדי לשמור אותו בחשבון ולפתוח מכל מכשיר.</span>
+          <span>{t("הפרויקט נשמר כרגע רק בדפדפן הזה. התחברו כדי לשמור אותו בחשבון ולפתוח מכל מכשיר.", "This project is saved only in this browser for now. Sign in to keep it in your account and open it on any device.")}</span>
           <GoogleButton small />
         </div>
       )}
@@ -880,7 +889,7 @@ export default function Studio() {
         <div className="notice" role="status">
           <span>{notice}</span>
           <button type="button" className="link" onClick={() => setNotice("")}>
-            הבנתי
+            {t("הבנתי", "Got it")}
           </button>
         </div>
       )}
@@ -890,13 +899,13 @@ export default function Studio() {
           {picker}
           <div className="project-bar">
             <p className="project-name">
-              <a href="/projects">כל הפרויקטים</a> / <b>{hydrated ? info.name || "ללא שם" : ""}</b>
+              <a href="/projects">{t("כל הפרויקטים", "All projects")}</a> / <b>{hydrated ? info.name || t("ללא שם", "Untitled") : ""}</b>
             </p>
             <a className="new-project" href="/studio?new=1">
-              <IconPlus /> פרויקט חדש
+              <IconPlus /> {t("פרויקט חדש", "New project")}
             </a>
           </div>
-          <nav className="progress-head" aria-label="שלבים">
+          <nav className="progress-head" aria-label={t("שלבים", "Steps")}>
             <div className="progress-top">
               {stepIndex > 0 ? (
                 <button type="button" className="back" onClick={() => go(STEPS[stepIndex - 1].id)}>
@@ -906,7 +915,7 @@ export default function Studio() {
                 <span />
               )}
               <span className="progress-count">
-                שלב {stepIndex + 1} מתוך 3
+                {t(`שלב ${stepIndex + 1} מתוך 3`, `Step ${stepIndex + 1} of 3`)}
               </span>
             </div>
             <ol className="progress-steps">
@@ -921,20 +930,20 @@ export default function Studio() {
             </ol>
           </nav>
 
-          {!hydrated && <Thinking lines={["פותח את הפרויקט"]} />}
+          {!hydrated && <Thinking lines={[t("פותח את הפרויקט", "Opening the project")]} />}
 
           {hydrated && busyCount > 0 && step !== "video" && (
             <button type="button" className="live-strip" onClick={() => go("video")}>
               <Thinking compact lines={GEN_LINES} progress={genProgress} />
-              <span>לסרטון</span>
+              <span>{t("לסרטון", "To the video")}</span>
             </button>
           )}
 
           {hydrated && step === "photos" && (
             <section className="stage" aria-labelledby="t-photos">
               <header className="stage-head">
-                <h1 id="t-photos">תמונות הנכס</h1>
-                <p>כל תמונה הופכת לקליפ של חלל אחד. לוחצים על תמונה כדי לבחור חלל, תנועת מצלמה ואור.</p>
+                <h1 id="t-photos">{t("תמונות הנכס", "Property photos")}</h1>
+                <p>{t("כל תמונה הופכת לקליפ של חלל אחד. לוחצים על תמונה כדי לבחור חלל, תנועת מצלמה ואור.", "Each photo becomes a clip of one space. Tap a photo to choose the space, camera move and light.")}</p>
               </header>
               {shots.length === 0 ? (
                 <div className="start">
@@ -942,26 +951,26 @@ export default function Studio() {
                     <span className="drop-art" aria-hidden>
                       <i>
                         <IconFacade />
-                        <em>חזית</em>
+                        <em>{t("חזית", "Exterior")}</em>
                       </i>
                       <i>
                         <IconInterior />
-                        <em>פנים</em>
+                        <em>{t("פנים", "Interior")}</em>
                       </i>
                       <i>
                         <IconOutdoor />
-                        <em>חוץ</em>
+                        <em>{t("חוץ", "Outdoor")}</em>
                       </i>
                     </span>
-                    <span className="drop-title">גוררים לכאן תמונות של הנכס</span>
-                    <span className="drop-sub">או לוחצים כדי לבחור מהטלפון או מהמחשב. 4 עד 10 תמונות הן Reel של 20–40 שניות.</span>
+                    <span className="drop-title">{t("גוררים לכאן תמונות של הנכס", "Drag photos of the property here")}</span>
+                    <span className="drop-sub">{t("או לוחצים כדי לבחור מהטלפון או מהמחשב. 4 עד 10 תמונות הן Reel של 20–40 שניות.", "Or click to choose from your phone or computer. 4 to 10 photos make a 20–40 second Reel.")}</span>
                   </div>
                   {live && !locked && (
                     <button type="button" className="start-alt" onClick={() => setRenderOpen(true)}>
                       <IconSpark />
                       <span>
-                        <b>עוד אין תמונות?</b>
-                        <small>מעלים תוכנית ורפרנסים, ונוצרות הדמיות לכל חלל</small>
+                        <b>{t("עוד אין תמונות?", "No photos yet?")}</b>
+                        <small>{t("מעלים תוכנית ורפרנסים, ונוצרות הדמיות לכל חלל", "Upload a floor plan and references, and get a render of every space")}</small>
                       </span>
                       <IconChevron className="row-go" />
                     </button>
@@ -969,18 +978,18 @@ export default function Studio() {
                 </div>
               ) : (
                 <>
-                  {adding > 0 && <Thinking compact lines={[`מוסיף ${adding} תמונות`, "מקטין ומיישר אותן"]} />}
+                  {adding > 0 && <Thinking compact lines={[t(`מוסיף ${adding} תמונות`, `Adding ${pl(adding, "photo", "photos")}`), t("מקטין ומיישר אותן", "Resizing and straightening them")]} />}
                   <div className="toolbar">
-                    <span>{shots.length} חללים, לפי סדר ההופעה בסרטון</span>
+                    <span>{t(`${shots.length} חללים, לפי סדר ההופעה בסרטון`, `${pl(shots.length, "space", "spaces")}, in the order they appear in the video`)}</span>
                     <span className="toolbar-links">
                       {live && !locked && (
                         <button type="button" className="link" onClick={() => setRenderOpen(true)}>
-                          הוספת הדמיות מתוכנית
+                          {t("הוספת הדמיות מתוכנית", "Add renders from a floor plan")}
                         </button>
                       )}
                       {shots.length > 1 && (
                         <button type="button" className="link" onClick={sortByTour}>
-                          סידור לפי מסלול סיור
+                          {t("סידור לפי מסלול סיור", "Sort in tour order")}
                         </button>
                       )}
                     </span>
@@ -1001,7 +1010,7 @@ export default function Studio() {
                     <button type="button" className={`card card-add${drag ? " is-drag" : ""}`} {...dropProps} onClick={() => fileInput.current?.click()}>
                       <span className="card-media" style={{ aspectRatio: `${ASPECTS[settings.aspect].w} / ${ASPECTS[settings.aspect].h}` }}>
                         <IconPlus />
-                        <b>{adding > 0 ? `מוסיף ${adding}…` : "הוספת תמונות"}</b>
+                        <b>{adding > 0 ? t(`מוסיף ${adding}…`, `Adding ${adding}…`) : t("הוספת תמונות", "Add photos")}</b>
                       </span>
                     </button>
                   </div>
@@ -1013,16 +1022,16 @@ export default function Studio() {
           {step === "brand" && (
             <section className="stage" aria-labelledby="t-brand">
               <header className="stage-head">
-                <h1 id="t-brand">מותג ופרטים</h1>
-                <p>מה יופיע על הסרטון ובאיזו שפה הוא ייראה.</p>
+                <h1 id="t-brand">{t("מותג ופרטים", "Brand & details")}</h1>
+                <p>{t("מה יופיע על הסרטון ובאיזו שפה הוא ייראה.", "What appears on the video, and the look it will have.")}</p>
               </header>
 
               <div className="block">
                 <div className="block-head">
                   <IconSpark className="assist-star" />
                   <div>
-                    <h2>המותג</h2>
-                    <p>מדביקים קישור לאתר החברה ומקבלים לוגו, צבעים, פונטים ושפת צילום. אפשר גם לדלג ולהעלות לוגו ידנית למטה.</p>
+                    <h2>{t("המותג", "Brand")}</h2>
+                    <p>{t("מדביקים קישור לאתר החברה ומקבלים לוגו, צבעים, פונטים ושפת צילום. אפשר גם לדלג ולהעלות לוגו ידנית למטה.", "Paste a link to the company website and get the logo, colors, fonts and photo style. Or skip it and upload a logo yourself below.")}</p>
                   </div>
                 </div>
                 <BrandPanel
@@ -1039,57 +1048,57 @@ export default function Studio() {
               </div>
 
               <div className="block">
-                <h2>פורמט</h2>
-                <p className="block-sub">איפה הסרטון יתפרסם. אפשר לייצא שוב בפורמט אחר בכל שלב.</p>
+                <h2>{t("פורמט", "Format")}</h2>
+                <p className="block-sub">{t("איפה הסרטון יתפרסם. אפשר לייצא שוב בפורמט אחר בכל שלב.", "Where the video will be posted. You can export again in another format at any time.")}</p>
                 <FormatTabs value={settings.aspect} onChange={(aspect) => setSettings({ ...settings, aspect })} />
               </div>
 
               <div className="block">
-                <h2>טקסט על הסרטון</h2>
-                <p className="block-sub">שם ומיקום בפתיחה. מחיר, קריאה לפעולה וטלפון בכרטיס הסיום.</p>
+                <h2>{t("טקסט על הסרטון", "On-screen text")}</h2>
+                <p className="block-sub">{t("שם ומיקום בפתיחה. מחיר, קריאה לפעולה וטלפון בכרטיס הסיום.", "Name and location at the opening. Price, call to action and phone on the end card.")}</p>
                 <div className="row-2">
                   <label className="field">
-                    <span>שם הפרויקט</span>
+                    <span>{t("שם הפרויקט", "Project name")}</span>
                     <input value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} placeholder="Olive Residences" />
                   </label>
                   <label className="field">
-                    <span>מיקום</span>
-                    <input value={info.location} onChange={(e) => setInfo({ ...info, location: e.target.value })} placeholder="זכרון יעקב" />
+                    <span>{t("מיקום", "Location")}</span>
+                    <input value={info.location} onChange={(e) => setInfo({ ...info, location: e.target.value })} placeholder={t("זכרון יעקב", "Zichron Yaakov")} />
                   </label>
                 </div>
                 <label className="field">
-                  <span>שורת מחיר</span>
-                  <input value={info.price} onChange={(e) => setInfo({ ...info, price: e.target.value })} placeholder="4 חדרים החל מ-2,890,000 ₪" />
+                  <span>{t("שורת מחיר", "Price line")}</span>
+                  <input value={info.price} onChange={(e) => setInfo({ ...info, price: e.target.value })} placeholder={t("4 חדרים החל מ-2,890,000 ₪", "3 bedrooms from ₪2,890,000")} />
                 </label>
                 <label className="field">
-                  <span>קריאה לפעולה</span>
-                  <input value={info.cta} onChange={(e) => setInfo({ ...info, cta: e.target.value })} placeholder="לתיאום סיור בדירה לדוגמה" />
+                  <span>{t("קריאה לפעולה", "Call to action")}</span>
+                  <input value={info.cta} onChange={(e) => setInfo({ ...info, cta: e.target.value })} placeholder={t("לתיאום סיור בדירה לדוגמה", "Book a visit to the show apartment")} />
                 </label>
                 <div className="row-2">
                   <label className="field">
-                    <span>טלפון</span>
+                    <span>{t("טלפון", "Phone")}</span>
                     <input dir="ltr" inputMode="tel" value={info.phone} onChange={(e) => setInfo({ ...info, phone: e.target.value })} placeholder="*5555" />
                   </label>
                   <label className="field">
-                    <span>אתר</span>
+                    <span>{t("אתר", "Website")}</span>
                     <input dir="ltr" inputMode="url" value={info.website ?? ""} onChange={(e) => setInfo({ ...info, website: e.target.value })} placeholder="yourcompany.co.il" />
                   </label>
                 </div>
                 <div className="row-2">
                   <div className="field">
-                    <span>לוגו</span>
+                    <span>{t("לוגו", "Logo")}</span>
                     <label className="file">
                       <input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" hidden onChange={(e) => e.target.files?.[0] && setLogoBlob(e.target.files[0])} />
                       {logo ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={logo.url} alt="הלוגו" />
+                        <img src={logo.url} alt={t("הלוגו", "The logo")} />
                       ) : (
-                        "העלאת לוגו"
+                        t("העלאת לוגו", "Upload logo")
                       )}
                     </label>
                   </div>
                   <label className="field">
-                    <span>צבע כרטיס הסיום</span>
+                    <span>{t("צבע כרטיס הסיום", "End card color")}</span>
                     <span className="color">
                       <input type="color" value={info.brand} onChange={(e) => setInfo({ ...info, brand: e.target.value })} />
                       <code dir="ltr">{info.brand}</code>
@@ -1103,15 +1112,15 @@ export default function Studio() {
           {step === "video" && (
             <section className="stage" aria-labelledby="t-video">
               <header className="stage-head">
-                <h1 id="t-video">הסרטון</h1>
-                <p>{live ? "יוצרים וידאו AI לכל חלל, צופים ומייצאים." : "צופים בתצוגה המקדימה ומייצאים."}</p>
+                <h1 id="t-video">{t("הסרטון", "The video")}</h1>
+                <p>{live ? t("יוצרים וידאו AI לכל חלל, צופים ומייצאים.", "Create AI video for every space, watch and export.") : t("צופים בתצוגה המקדימה ומייצאים.", "Watch the preview and export.")}</p>
               </header>
 
               {shots.length === 0 ? (
                 <div className="block empty-block">
-                  <p>עוד אין תמונות.</p>
+                  <p>{t("עוד אין תמונות.", "No photos yet.")}</p>
                   <button type="button" className="btn btn-outline" onClick={() => go("photos")}>
-                    להוספת תמונות
+                    {t("להוספת תמונות", "Add photos")}
                   </button>
                 </div>
               ) : (
@@ -1120,7 +1129,7 @@ export default function Studio() {
                     <div className="block">
                       <Thinking lines={GEN_LINES} progress={genProgress} />
                       <p className="fine">
-                        {genTotal - busyCount} מתוך {genTotal} קליפים מוכנים. אפשר לסגור את המסך, היצירה ממשיכה ונשמרת.
+                        {t(`${genTotal - busyCount} מתוך ${genTotal} קליפים מוכנים. אפשר לסגור את המסך, היצירה ממשיכה ונשמרת.`, `${genTotal - busyCount} of ${genTotal} clips ready. You can close this screen; generation continues and is saved.`)}
                       </p>
                     </div>
                   )}
@@ -1131,9 +1140,9 @@ export default function Studio() {
                       <IconPlay />
                     </span>
                     <span className="poster-text">
-                      <b>{info.name || "צפייה ב-⁠Reel"}</b>
+                      <b>{info.name || t("צפייה ב-⁠Reel", "Watch the Reel")}</b>
                       <small>
-                        כ-{totalSeconds} שניות, {ASPECTS[settings.aspect].hint}
+                        {t(`כ-${totalSeconds} שניות, ${ASPECTS[settings.aspect].hint}`, `About ${totalSeconds} seconds, ${ASPECTS[settings.aspect].hintEn}`)}
                       </small>
                     </span>
                   </button>
@@ -1150,8 +1159,8 @@ export default function Studio() {
                       ))}
                     </span>
                     <span className="ads-entry-text">
-                      <b>גם מודעות תמונה</b>
-                      <small>אותו מיתוג וטקסטים, לפיד, לסטורי ולמודעות. בלי עלות נוספת.</small>
+                      <b>{t("גם מודעות תמונה", "Image ads too")}</b>
+                      <small>{t("אותו מיתוג וטקסטים, לפיד, לסטורי ולמודעות. בלי עלות נוספת.", "Same branding and text, for feed, stories and ads. No extra cost.")}</small>
                     </span>
                   </button>
 
@@ -1161,41 +1170,41 @@ export default function Studio() {
                         <IconTour />
                       </span>
                       <span className="ads-entry-text">
-                        <b>גם סיור אינטראקטיבי</b>
+                        <b>{t("גם סיור אינטראקטיבי", "An interactive tour too")}</b>
                         <small>
                           {tour
                             ? tourApi.busy
-                              ? `${tourApi.ready} מתוך ${tourApi.total} חלקים מוכנים`
-                              : `${tour.spaces.length} חללים${tour.published ? " · קישור פעיל" : ""}`
-                            : "הקונים מסתובבים בנכס: מבט 360° בכל חלל, מעבר בין חללים ותאורה מבוקר עד לילה."}
+                              ? t(`${tourApi.ready} מתוך ${tourApi.total} חלקים מוכנים`, `${tourApi.ready} of ${tourApi.total} parts ready`)
+                              : t(`${tour.spaces.length} חללים${tour.published ? " · קישור פעיל" : ""}`, `${pl(tour.spaces.length, "space", "spaces")}${tour.published ? " · link is live" : ""}`)
+                            : t("הקונים מסתובבים בנכס: מבט 360° בכל חלל, מעבר בין חללים ותאורה מבוקר עד לילה.", "Buyers walk through the property: a 360° view of every space, moving between spaces, and lighting from morning to night.")}
                         </small>
                       </span>
                     </button>
                   )}
 
                   <div className="block texts">
-                    <h2>טקסט על הסרטון</h2>
-                    <p className="block-sub">משפט פתיחה שעוצר גלילה, שורה אחת לכל חלל, וקריאה לפעולה בסוף.</p>
+                    <h2>{t("טקסט על הסרטון", "On-screen text")}</h2>
+                    <p className="block-sub">{t("משפט פתיחה שעוצר גלילה, שורה אחת לכל חלל, וקריאה לפעולה בסוף.", "A scroll-stopping opening line, one line per space, and a call to action at the end.")}</p>
                     <div className="field">
-                      <span>סגנון</span>
+                      <span>{t("סגנון", "Style")}</span>
                       <div className="seg">
                         <button type="button" aria-pressed={(settings.textStyle ?? "bold") === "bold"} onClick={() => setSettings({ ...settings, textStyle: "bold" })}>
-                          <b>פרפורמנס</b>
-                          <small>טקסט בולט על משטחי צבע</small>
+                          <b>{t("פרפורמנס", "Performance")}</b>
+                          <small>{t("טקסט בולט על משטחי צבע", "Bold text on color blocks")}</small>
                         </button>
                         <button type="button" aria-pressed={settings.textStyle === "calm"} onClick={() => setSettings({ ...settings, textStyle: "calm" })}>
-                          <b>יוקרה שקטה</b>
-                          <small>טקסט עדין על התמונה</small>
+                          <b>{t("יוקרה שקטה", "Quiet luxury")}</b>
+                          <small>{t("טקסט עדין על התמונה", "Subtle text over the photo")}</small>
                         </button>
                       </div>
                     </div>
                     {writing ? (
-                      <Thinking lines={["כותב משפט פתיחה", "מנסח שורה לכל חלל", "בוחר קריאה לפעולה"]} />
+                      <Thinking lines={[t("כותב משפט פתיחה", "Writing the opening line"), t("מנסח שורה לכל חלל", "Wording a line for each space"), t("בוחר קריאה לפעולה", "Choosing a call to action")]} />
                     ) : (
                       <>
                         <label className="field">
-                          <span>משפט פתיחה</span>
-                          <input value={info.hook ?? ""} onChange={(e) => setInfo({ ...info, hook: e.target.value })} placeholder="למשל: 4 חדרים מול הים ביפו" />
+                          <span>{t("משפט פתיחה", "Opening line")}</span>
+                          <input value={info.hook ?? ""} onChange={(e) => setInfo({ ...info, hook: e.target.value })} placeholder={t("למשל: 4 חדרים מול הים ביפו", "e.g. 3 bedrooms facing the sea in Jaffa")} />
                         </label>
                         {shots.map((s, i) => (
                           <div key={s.id} className="texts-row">
@@ -1204,18 +1213,18 @@ export default function Studio() {
                             <input
                               value={s.caption ?? ""}
                               onChange={(e) => update(s.id, { caption: e.target.value })}
-                              placeholder={s.room === "other" ? `חלל ${i + 1}` : ROOMS.find((r) => r.id === s.room)?.he}
-                              aria-label={`השורה של חלל ${i + 1}`}
+                              placeholder={s.room === "other" ? t(`חלל ${i + 1}`, `Space ${i + 1}`) : roomName(s.room)}
+                              aria-label={t(`השורה של חלל ${i + 1}`, `Line for space ${i + 1}`)}
                             />
                           </div>
                         ))}
                         <label className="field">
-                          <span>קריאה לפעולה</span>
-                          <input value={info.cta} onChange={(e) => setInfo({ ...info, cta: e.target.value })} placeholder="לתיאום סיור בנכס" />
+                          <span>{t("קריאה לפעולה", "Call to action")}</span>
+                          <input value={info.cta} onChange={(e) => setInfo({ ...info, cta: e.target.value })} placeholder={t("לתיאום סיור בנכס", "Book a viewing")} />
                         </label>
                         {live && (
                           <button type="button" className="btn btn-outline btn-small" onClick={writeTexts} disabled={locked}>
-                            כתיבה מחדש לפי המותג
+                            {t("כתיבה מחדש לפי המותג", "Rewrite to match the brand")}
                           </button>
                         )}
                       </>
@@ -1224,7 +1233,7 @@ export default function Studio() {
 
                   {live && (
                     <div className="block">
-                      <h2>קליפים</h2>
+                      <h2>{t("קליפים", "Clips")}</h2>
                       <ul className="clips">
                         {shots.map((s, i) => {
                           const busy = BUSY.has(s.status);
@@ -1234,17 +1243,17 @@ export default function Studio() {
                               <img src={media[s.id]?.img} alt="" />
                               <span className="clip-text">
                                 <b>
-                                  {i + 1}. {ROOMS.find((r) => r.id === s.room)?.he}
+                                  {i + 1}. {roomName(s.room)}
                                 </b>
-                                <small className={s.status === "error" ? "is-error" : ""}>{statusLine(s, isStale(s), live)}</small>
+                                <small className={s.status === "error" ? "is-error" : ""}>{statusLine(s, isStale(s), live, t)}</small>
                               </span>
                               {busy ? (
-                                <span className="spinner" aria-label="בעבודה" />
+                                <span className="spinner" aria-label={t("בעבודה", "Working")} />
                               ) : s.status === "done" && !isStale(s) ? (
                                 <IconCheck className="clip-ok" />
                               ) : (
                                 <button type="button" className="btn btn-quiet btn-small" onClick={() => generate(s.id)} disabled={locked || (accounts && !signedIn)}>
-                                  {s.status === "error" ? "ניסיון נוסף" : s.status === "done" ? "יצירה מחדש" : "יצירה"}
+                                  {s.status === "error" ? t("ניסיון נוסף", "Try again") : s.status === "done" ? t("יצירה מחדש", "Regenerate") : t("יצירה", "Generate")}
                                 </button>
                               )}
                             </li>
@@ -1255,41 +1264,41 @@ export default function Studio() {
                   )}
 
                   <div className="block">
-                    <h2>עריכה</h2>
+                    <h2>{t("עריכה", "Editing")}</h2>
                     <div className="field">
-                      <span>תצוגה</span>
+                      <span>{t("תצוגה", "Layout")}</span>
                       <div className="seg">
                         <button type="button" aria-pressed={settings.layout === "full"} onClick={() => setSettings({ ...settings, layout: "full" })}>
-                          <b>מסך מלא</b>
-                          <small>סיור בנכס</small>
+                          <b>{t("מסך מלא", "Full screen")}</b>
+                          <small>{t("סיור בנכס", "Property tour")}</small>
                         </button>
                         <button type="button" aria-pressed={settings.layout === "split"} onClick={() => setSettings({ ...settings, layout: "split" })}>
-                          <b>לפני ואחרי</b>
-                          <small>תמונה מול וידאו</small>
+                          <b>{t("לפני ואחרי", "Before & after")}</b>
+                          <small>{t("תמונה מול וידאו", "Photo next to video")}</small>
                         </button>
                       </div>
                     </div>
                     <div className="field">
-                      <span>קצב</span>
+                      <span>{t("קצב", "Pace")}</span>
                       <div className="seg">
                         {(Object.keys(PACES) as Pace[]).map((k) => (
                           <button key={k} type="button" aria-pressed={settings.pace === k} onClick={() => setSettings({ ...settings, pace: k })}>
-                            <b>{PACES[k].he}</b>
-                            <small>{PACES[k].seconds} שניות לחלל</small>
+                            <b>{label(lang, PACES[k])}</b>
+                            <small>{t(`${PACES[k].seconds} שניות לחלל`, `${PACES[k].seconds} seconds per space`)}</small>
                           </button>
                         ))}
                       </div>
                     </div>
                     <label className="toggle">
                       <span>
-                        <b>שמות החללים על המסך</b>
+                        <b>{t("שמות החללים על המסך", "Space names on screen")}</b>
                       </span>
                       <input type="checkbox" role="switch" checked={settings.labels} onChange={(e) => setSettings({ ...settings, labels: e.target.checked })} />
                     </label>
                     <div className="toggle">
                       <span>
-                        <b>מוזיקה</b>
-                        <small dir="auto">{music ? music.name : "בלי מוזיקה"}</small>
+                        <b>{t("מוזיקה", "Music")}</b>
+                        <small dir="auto">{music ? music.name : t("בלי מוזיקה", "No music")}</small>
                       </span>
                       <span className="music">
                         {music && (
@@ -1302,7 +1311,7 @@ export default function Studio() {
                               remove("music");
                             }}
                           >
-                            הסרה
+                            {t("הסרה", "Remove")}
                           </button>
                         )}
                         <label className="btn btn-outline btn-small">
@@ -1319,7 +1328,7 @@ export default function Studio() {
                               save("music", f);
                             }}
                           />
-                          {music ? "החלפה" : "העלאה"}
+                          {music ? t("החלפה", "Replace") : t("העלאה", "Upload")}
                         </label>
                       </span>
                     </div>
@@ -1327,17 +1336,17 @@ export default function Studio() {
 
                   {live && (
                     <div className="block">
-                      <h2>איכות</h2>
+                      <h2>{t("איכות", "Quality")}</h2>
                       <div className="field">
                         <div className="seg seg-quality">
                           {(Object.keys(QUALITIES) as Quality[]).map((q) => {
                             const k = QUALITIES[q].model;
                             return (
                               <button key={q} type="button" aria-pressed={qualityOf(settings.model) === q} onClick={() => setSettings({ ...settings, model: k })}>
-                                <b>{QUALITIES[q].he}</b>
-                                <small>{QUALITIES[q].note}</small>
+                                <b>{label(lang, QUALITIES[q])}</b>
+                                <small>{lang === "en" ? QUALITIES[q].noteEn : QUALITIES[q].note}</small>
                                 <small className="q-cost">
-                                  {accounts ? `${CREDITS_PER_CLIP[k]} קרדיטים לחלל` : <span dir="ltr">~${MODELS[k].pricePerClip.toFixed(2)} לחלל</span>}
+                                  {accounts ? t(`${CREDITS_PER_CLIP[k]} קרדיטים לחלל`, `${pl(CREDITS_PER_CLIP[k], "credit", "credits")} per space`) : <span dir="ltr">~${MODELS[k].pricePerClip.toFixed(2)} {t("לחלל", "per space")}</span>}
                                 </small>
                               </button>
                             );
@@ -1355,13 +1364,13 @@ export default function Studio() {
         {shots.length > 0 && <aside className="col-side">
           <section
             className="sum"
-            aria-label="ה-⁠Reel"
+            aria-label={t("ה-⁠Reel", "The Reel")}
             style={shots[0] && media[shots[0].id] ? ({ "--photo": `url(${media[shots[0].id].img})` } as React.CSSProperties) : undefined}
           >
             <p className="sum-head">
-              <b>{info.name || "ה-⁠Reel"}</b>
+              <b>{info.name || t("ה-⁠Reel", "The Reel")}</b>
             </p>
-            <p className="sum-sub">{shots.length ? `${shots.length} חללים, כ-${totalSeconds} שניות, ${ASPECTS[settings.aspect].hint}` : "מתחילים מתמונות של הנכס"}</p>
+            <p className="sum-sub">{shots.length ? t(`${shots.length} חללים, כ-${totalSeconds} שניות, ${ASPECTS[settings.aspect].hint}`, `${pl(shots.length, "space", "spaces")}, about ${totalSeconds} seconds, ${ASPECTS[settings.aspect].hintEn}`) : t("מתחילים מתמונות של הנכס", "Start with photos of the property")}</p>
             <SaveState cloud={cloud} user={user} />
             {shots.length > 0 && (
               <div className="sum-thumbs" aria-hidden>
@@ -1376,7 +1385,7 @@ export default function Studio() {
               {primary}
               {shots.length > 0 && step !== "video" && (
                 <button type="button" className="btn btn-outline" onClick={() => setPlayer(true)}>
-                  <IconPlay /> תצוגה מקדימה
+                  <IconPlay /> {t("תצוגה מקדימה", "Preview")}
                 </button>
               )}
             </div>
@@ -1392,9 +1401,9 @@ export default function Studio() {
         )}
         <div className="bar-info">
           <b>
-            שלב {stepIndex + 1}/3 · {STEPS[stepIndex].label}
+            {t(`שלב ${stepIndex + 1}/3 · ${STEPS[stepIndex].label}`, `Step ${stepIndex + 1}/3 · ${STEPS[stepIndex].label}`)}
           </b>
-          <small>{busyCount ? `${genTotal - busyCount}/${genTotal} קליפים מוכנים` : costNote ?? STEPS[stepIndex].sub}</small>
+          <small>{busyCount ? t(`${genTotal - busyCount}/${genTotal} קליפים מוכנים`, `${genTotal - busyCount}/${genTotal} clips ready`) : costNote ?? STEPS[stepIndex].sub}</small>
         </div>
         <div className="bar-actions">{primary}</div>
       </div>
@@ -1422,7 +1431,7 @@ export default function Studio() {
           onGenerate={() => generate(shown.id)}
           onEdit={(prompt, label) => editClip(shown.id, prompt, label)}
           onPickVersion={(url) => update(shown.id, { videoUrl: url })}
-          editCost={accounts ? `${CREDITS_PER_EDIT.edit720} קרדיט` : `~$${EDITS.edit720.pricePerClip.toFixed(2)}`}
+          editCost={accounts ? t(`${CREDITS_PER_EDIT.edit720} קרדיט`, pl(CREDITS_PER_EDIT.edit720, "credit", "credits")) : `~$${EDITS.edit720.pricePerClip.toFixed(2)}`}
           onClose={() => setOpenShot(null)}
         />
       )}
@@ -1431,7 +1440,7 @@ export default function Studio() {
         open={renderOpen}
         onClose={() => setRenderOpen(false)}
         aspect={settings.aspect}
-        costLine={accounts ? `{n} קרדיטים (${CREDITS_PER_RENDER} להדמיה)` : `כ-$${RENDERS.render.pricePerImage.toFixed(2)} להדמיה`}
+        costLine={accounts ? t(`{n} קרדיטים (${CREDITS_PER_RENDER} להדמיה)`, `{n} credits (${CREDITS_PER_RENDER} per render)`) : t(`כ-$${RENDERS.render.pricePerImage.toFixed(2)} להדמיה`, `About $${RENDERS.render.pricePerImage.toFixed(2)} per render`)}
         onAdd={addRender}
         onPanos={setTourSeeds}
         initialBrief={renderBrief}
@@ -1483,15 +1492,17 @@ export default function Studio() {
 }
 
 function SaveState({ cloud, user }: { cloud: "off" | "saving" | "saved" | "error"; user: User | null }) {
-  if (!user) return <p className="save-state">נשמר רק בדפדפן הזה</p>;
+  const t = useT();
+  if (!user) return <p className="save-state">{t("נשמר רק בדפדפן הזה", "Saved only in this browser")}</p>;
   return (
     <p className={`save-state is-${cloud}`}>
-      {cloud === "saving" ? "שומר בחשבון…" : cloud === "error" ? "השמירה בחשבון נכשלה, ננסה שוב" : "נשמר בחשבון"}
+      {cloud === "saving" ? t("שומר בחשבון…", "Saving to your account…") : cloud === "error" ? t("השמירה בחשבון נכשלה, ננסה שוב", "Saving to your account failed, we'll try again") : t("נשמר בחשבון", "Saved to your account")}
     </p>
   );
 }
 
 export function GoogleButton({ small, next = "/studio" }: { small?: boolean; next?: string }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -1503,7 +1514,7 @@ export function GoogleButton({ small, next = "/studio" }: { small?: boolean; nex
         const { error } = await signInWithGoogle(next);
         if (error) {
           setBusy(false);
-          alert("ההתחברות עם Google עוד לא מוגדרת. נסו שוב בהמשך.");
+          alert(t("ההתחברות עם Google עוד לא מוגדרת. נסו שוב בהמשך.", "Google sign-in isn't set up yet. Try again later."));
         }
       }}
     >
@@ -1513,13 +1524,15 @@ export function GoogleButton({ small, next = "/studio" }: { small?: boolean; nex
         <path fill="#FBBC05" d="M5.7 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8z" />
         <path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.1-3.1A11 11 0 0 0 2.1 7.1l3.6 2.8C6.6 7.4 9.1 5.4 12 5.4z" />
       </svg>
-      {busy ? "מעביר ל-Google…" : "התחברות עם Google"}
+      {busy ? t("מעביר ל-Google…", "Taking you to Google…") : t("התחברות עם Google", "Sign in with Google")}
     </button>
   );
 }
 
 // Output formats as tabs; the underline slides to the chosen one.
 function FormatTabs({ value, onChange }: { value: Aspect; onChange: (a: Aspect) => void }) {
+  const t = useT();
+  const lang = useLang();
   const ref = useRef<HTMLDivElement>(null);
   const [line, setLine] = useState<{ x: number; w: number } | null>(null);
   useLayoutEffect(() => {
@@ -1533,11 +1546,11 @@ function FormatTabs({ value, onChange }: { value: Aspect; onChange: (a: Aspect) 
     return () => window.removeEventListener("resize", measure);
   }, [value]);
   return (
-    <div className="tabs" role="tablist" aria-label="פורמט" ref={ref}>
+    <div className="tabs" role="tablist" aria-label={t("פורמט", "Format")} ref={ref}>
       {(Object.keys(ASPECTS) as Aspect[]).map((a) => (
         <button key={a} type="button" role="tab" aria-selected={value === a} onClick={() => onChange(a)}>
           <IconFrame w={ASPECTS[a].w} h={ASPECTS[a].h} />
-          <span>{ASPECTS[a].hint}</span>
+          <span>{lang === "en" ? ASPECTS[a].hintEn : ASPECTS[a].hint}</span>
         </button>
       ))}
       {line && <i className="tabs-line" style={{ width: line.w, transform: `translateX(${line.x}px)` }} />}

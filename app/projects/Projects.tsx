@@ -7,11 +7,15 @@ import { deleteProject, getUser, listProjects, signOut, signedUrls, type CloudPr
 import Thinking from "@/components/Thinking";
 import { GoogleButton } from "@/components/Studio";
 import { IconPlus } from "@/components/Icons";
+import { useLang, useT } from "@/components/Lang";
+import { makeT, type Lang } from "@/lib/i18n";
 
-const when = (iso: string) =>
-  new Intl.DateTimeFormat("he-IL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+const when = (lang: Lang, iso: string) =>
+  new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "he-IL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
 export default function Projects() {
+  const t = useT();
+  const lang = useLang();
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [items, setItems] = useState<CloudProject[] | null>(null);
   const [covers, setCovers] = useState<Record<string, string>>({});
@@ -27,25 +31,30 @@ export default function Projects() {
         setItems(list);
         setCovers(await signedUrls(list.map((p) => p.cover_path).filter((x): x is string => Boolean(x))));
       } catch {
-        setError("לא הצלחנו לטעון את הפרויקטים. רעננו את העמוד.");
+        setError(makeT(lang)("לא הצלחנו לטעון את הפרויקטים. רעננו את העמוד.", "We couldn't load your projects. Refresh the page."));
         setItems([]);
       }
     })();
-  }, []);
+  }, [lang]);
 
-  if (user === undefined) return <main className="page"><Thinking lines={["טוען את החשבון"]} /></main>;
+  if (user === undefined) return <main className="page"><Thinking lines={[t("טוען את החשבון", "Loading your account")]} /></main>;
 
   if (!user)
     return (
       <main className="page narrow">
         <header className="page-head">
-          <h1>הסטודיו</h1>
-          <p>מתחברים עם Google, וכל פרויקט נשמר בחשבון: התמונות, הקליפים, המותג והטקסטים. פותחים אותו מכל מכשיר.</p>
+          <h1>{t("הסטודיו", "Studio")}</h1>
+          <p>
+            {t(
+              "מתחברים עם Google, וכל פרויקט נשמר בחשבון: התמונות, הקליפים, המותג והטקסטים. פותחים אותו מכל מכשיר.",
+              "Sign in with Google and every project is saved to your account: the photos, the clips, the branding and the copy. Open it on any device.",
+            )}
+          </p>
         </header>
         <div className="row-actions">
           <GoogleButton next="/projects" />
           <Link className="link" href="/studio">
-            להמשיך בלי חשבון
+            {t("להמשיך בלי חשבון", "Continue without an account")}
           </Link>
         </div>
       </main>
@@ -56,9 +65,9 @@ export default function Projects() {
     <main className="page">
       <header className="page-head projects-head">
         <div>
-          <h1>הסטודיו</h1>
+          <h1>{t("הסטודיו", "Studio")}</h1>
           <p>
-            מחובר בתור {name}.{" "}
+            {t(`מחובר בתור ${name}.`, `Signed in as ${name}.`)}{" "}
             <button
               type="button"
               className="link"
@@ -67,20 +76,20 @@ export default function Projects() {
                 location.href = "/";
               }}
             >
-              התנתקות
+              {t("התנתקות", "Sign out")}
             </button>
           </p>
         </div>
         <Link className="btn btn-primary" href="/studio?new=1">
-          <IconPlus /> פרויקט חדש
+          <IconPlus /> {t("פרויקט חדש", "New project")}
         </Link>
       </header>
       {error && <p className="error-inline">{error}</p>}
       {items === null ? (
-        <Thinking lines={["טוען את הפרויקטים"]} />
+        <Thinking lines={[t("טוען את הפרויקטים", "Loading your projects")]} />
       ) : items.length === 0 ? (
         <div className="block empty-block">
-          <p>עוד אין פרויקטים. כל פרויקט שתפתחו יישמר כאן אוטומטית.</p>
+          <p>{t("עוד אין פרויקטים. כל פרויקט שתפתחו יישמר כאן אוטומטית.", "No projects yet. Every project you start is saved here automatically.")}</p>
         </div>
       ) : (
         <div className="projects">
@@ -95,21 +104,32 @@ export default function Projects() {
                       <img src={covers[p.cover_path]} alt="" />
                     ) : null}
                   </span>
-                  <b>{p.name || "בלי שם"}</b>
+                  <b>{p.name || t("בלי שם", "Untitled")}</b>
                   <small>
-                    {shots} חללים · עודכן {when(p.updated_at)}
+                    {t(
+                      `${shots} חללים · עודכן ${when(lang, p.updated_at)}`,
+                      `${shots} ${shots === 1 ? "space" : "spaces"} · updated ${when(lang, p.updated_at)}`,
+                    )}
                   </small>
                 </Link>
                 <button
                   type="button"
                   className="link project-del"
                   onClick={async () => {
-                    if (!confirm(`למחוק את "${p.name || "בלי שם"}"? התמונות והקליפים יימחקו מהחשבון.`)) return;
-                    await deleteProject(user.id, p.id).catch(() => setError("המחיקה נכשלה"));
+                    if (
+                      !confirm(
+                        t(
+                          `למחוק את "${p.name || t("בלי שם", "Untitled")}"? התמונות והקליפים יימחקו מהחשבון.`,
+                          `Delete "${p.name || t("בלי שם", "Untitled")}"? The photos and clips will be deleted from your account.`,
+                        ),
+                      )
+                    )
+                      return;
+                    await deleteProject(user.id, p.id).catch(() => setError(t("המחיקה נכשלה", "Delete failed")));
                     setItems((xs) => xs?.filter((x) => x.id !== p.id) ?? null);
                   }}
                 >
-                  מחיקה
+                  {t("מחיקה", "Delete")}
                 </button>
               </article>
             );

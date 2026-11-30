@@ -2,6 +2,8 @@ import { errorMessage, fal, isJobKey, isRenderKey, isTourKey, jobEndpoint, mode 
 import type { JobKey } from "@/lib/server";
 import { access } from "@/lib/access";
 import { supabaseAdmin } from "@/lib/supabase";
+import { getT } from "@/lib/i18n-server";
+import type { T } from "@/lib/i18n";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,10 +19,11 @@ type Gen = { id: string; status: string; video_url: string | null; error: string
 export async function GET(req: Request) {
   const gate = await access(req);
   if (gate instanceof Response) return gate;
+  const t = await getT();
   const url = new URL(req.url);
   const model = url.searchParams.get("model");
   const id = url.searchParams.get("id");
-  if (!isJobKey(model) || !id) return Response.json({ error: "בקשה חסרה" }, { status: 400 });
+  if (!isJobKey(model) || !id) return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
 
   // With accounts on, a user can only follow their own jobs.
   let gen: Gen | null = null;
@@ -32,12 +35,12 @@ export async function GET(req: Request) {
       .eq("user_id", gate.user.id)
       .maybeSingle();
     gen = data as Gen | null;
-    if (!gen) return Response.json({ error: "לא נמצא" }, { status: 404 });
+    if (!gen) return Response.json({ error: t("לא נמצא", "Not found") }, { status: 404 });
     if (gen.status === "done" && gen.video_url) return Response.json({ status: "done", videoUrl: gen.video_url } satisfies Out);
-    if (gen.status === "refunded") return Response.json({ status: "error", error: gen.error ?? "היצירה נכשלה", refunded: true } satisfies Out);
+    if (gen.status === "refunded") return Response.json({ status: "error", error: gen.error ?? t("היצירה נכשלה", "Generation failed"), refunded: true } satisfies Out);
   }
 
-  const out = mode() === "mock" ? mockStatus(id, model) : await falStatus(model, id);
+  const out = mode() === "mock" ? mockStatus(id, model) : await falStatus(model, id, t);
 
   if (gen) {
     const db = supabaseAdmin();
@@ -51,7 +54,7 @@ export async function GET(req: Request) {
   return Response.json(out);
 }
 
-async function falStatus(model: JobKey, id: string): Promise<Out> {
+async function falStatus(model: JobKey, id: string, t: T): Promise<Out> {
   const endpoint = jobEndpoint(model);
   try {
     const st = await fal().queue.status(endpoint, { requestId: id, logs: false });
@@ -59,17 +62,17 @@ async function falStatus(model: JobKey, id: string): Promise<Out> {
     if (st.status === "IN_PROGRESS") return { status: "rendering" };
   } catch (e) {
     // A hiccup while asking is not a failed clip; only an unknown request is.
-    if ((e as { status?: number }).status === 404) return { status: "error", error: "הבקשה לא נמצאה אצל fal" };
+    if ((e as { status?: number }).status === 404) return { status: "error", error: t("הבקשה לא נמצאה אצל fal", "The request was not found at fal") };
     return { status: "rendering" };
   }
   try {
     const res = await fal().queue.result(endpoint, { requestId: id });
     const d = res.data as { video?: { url?: string }; images?: { url?: string }[] };
     const videoUrl = d?.video?.url ?? d?.images?.[0]?.url;
-    if (!videoUrl) return { status: "error", error: "המודל לא החזיר וידאו" };
+    if (!videoUrl) return { status: "error", error: t("המודל לא החזיר וידאו", "The model returned no video") };
     return { status: "done", videoUrl };
   } catch (e) {
-    return { status: "error", error: errorMessage(e) };
+    return { status: "error", error: errorMessage(e, t) };
   }
 }
 
