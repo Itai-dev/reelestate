@@ -641,14 +641,14 @@
     evening = want;
     $("daynight").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     const n = order[si], v = cur.tour.views[n];
-    // the two lights are separate pictures: never blend them (that looks like the room morphing);
-    // dip to dark, swap, and come back
-    const want_ = evening;
-    Promise.all([loadPano(panoSrc(v.img)), new Promise((r) => { room.classList.add("dip"); setTimeout(r, 260); })]).then(([img]) => {
-      if (order[si] === n && evening === want_) pv.setImage(img, 0);
-      requestAnimationFrame(() => room.classList.remove("dip"));
-      if (!evening && HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && !evening) pv.setImage(hd, 0); }).catch(() => {});
-    }).catch(() => room.classList.remove("dip"));
+    // the two lights are separate pictures, so they never meet in sharp focus: the view softens,
+    // the light cross-fades while it is soft, then it sharpens again
+    const want_ = evening, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    Promise.all([loadPano(panoSrc(v.img)), (room.classList.add("soft"), wait(220))]).then(async ([img]) => {
+      if (order[si] === n && evening === want_) { pv.setImage(img, 380); await wait(400); }
+      room.classList.remove("soft");
+      if (!evening && HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && !evening) setTimeout(() => pv.setImage(hd, 0), 400); }).catch(() => {});
+    }).catch(() => room.classList.remove("soft"));
   };
   $("roomMenu").onclick = () => roomMenu(!app.classList.contains("menu-open"));
   $("pano").addEventListener("pointerdown", () => roomMenu(false));
