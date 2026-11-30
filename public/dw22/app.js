@@ -47,6 +47,14 @@
   const KM_ACROSS = 31.26; // width of the widest map image on the ground
   let z = 0, mapAnim = 0, autoNext = 0;
   const mpan = { x: 0, y: 0 }; // how far the visitor has moved the map, in screen pixels
+  const mbase = { x: 0, y: 0 }; // where the building sits: the middle of the screen left free by the card
+  function mapCentre() {
+    const w = app.clientWidth, h = app.clientHeight, c = $("intro");
+    const cl = c.offsetLeft, ct = c.offsetTop, cw = c.offsetWidth;
+    mbase.x = mbase.y = 0;
+    if (cw > w * 0.6) mbase.y = ct / 2 - h / 2 + 18; // card across the bottom: between the top of the screen and the card
+    else if (cl < w / 3) mbase.x = (cl + cw + w) / 2 - w / 2; // card on the left: between the card and the right edge
+  }
 
   rings.setAttribute("viewBox", "0 0 1000 1000");
   rings.innerHTML = [1, 2, 3].map((km) => `<g data-km="${km}"><circle cx="500" cy="500"/><text x="500">${km} km</text></g>`).join("");
@@ -60,8 +68,9 @@
       im.style.visibility = (i < mapImgs.length - 2 && z >= i + 2) || sc < 0.02 ? "hidden" : "visible";
     });
     const M = mapSq.offsetWidth || 1;
-    mapSq.style.transform = `translate(calc(-50% + ${mpan.x}px), calc(-50% + ${mpan.y}px))`;
-    $("pin").style.transform = `translate(calc(-50% + ${mpan.x}px), calc(-100% + ${mpan.y}px))`;
+    const ox = mbase.x + mpan.x, oy = mbase.y + mpan.y;
+    mapSq.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
+    $("pin").style.transform = `translate(calc(-50% + ${ox}px), calc(-100% + ${oy}px))`;
     rings.querySelectorAll("g").forEach((g) => {
       const r = (g.dataset.km / KM_ACROSS) * 1000 * Math.pow(4, z);
       const c = g.firstChild, t = g.lastChild;
@@ -73,7 +82,8 @@
   }
   function layoutMap() {
     const M = Math.max(app.clientWidth, app.clientHeight);
-    mapSq.style.width = mapSq.style.height = M + "px";
+    mapCentre(); // the map is a little larger when the building is off-centre, so its edges stay off screen
+    mapSq.style.width = mapSq.style.height = M + 2 * Math.max(Math.abs(mbase.x), Math.abs(mbase.y)) + "px";
     drawMap();
   }
   function zoomMap(to, ms, done) {
@@ -209,23 +219,16 @@
     for (let k = 0; k <= N / 2; k++) { if (ready[wrap(i + k)]) return wrap(i + k); if (ready[wrap(i - k)]) return wrap(i - k); }
     return -1;
   }
-  function drawImg(im) {
-    if (im.naturalWidth > im.naturalHeight * 1.1) { // a frame without the extra scenery: only the middle band is picture
-      ctx.fillStyle = "#5f6b5a"; ctx.fillRect(0, 0, cv.width, cv.height);
-      ctx.drawImage(im, 0, TOP * cv.height, cv.width, MID * cv.height);
-    } else ctx.drawImage(im, 0, 0, cv.width, cv.height);
-  }
-  // Between two rendered angles the picture is a blend of both, so a turn flows instead of stepping.
   function paint() {
-    const base = Math.floor(aim), t = aim - base, a = wrap(base), b = wrap(base + 1);
     const i = nearestReady(Math.round(aim));
     if (i < 0) return;
     const changed = i !== fi || !started;
     fi = i; started = true;
-    if (t > 0.001 && t < 0.999 && ready[a] && ready[b]) {
-      ctx.globalAlpha = 1; drawImg(imgs[a]);
-      ctx.globalAlpha = t; drawImg(imgs[b]); ctx.globalAlpha = 1;
-    } else drawImg(imgs[i]);
+    const im = imgs[i];
+    if (im.naturalWidth > im.naturalHeight * 1.1) { // a frame without the extra scenery: only the middle band is picture
+      ctx.fillStyle = "#5f6b5a"; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(im, 0, TOP * cv.height, cv.width, MID * cv.height);
+    } else ctx.drawImage(im, 0, 0, cv.width, cv.height);
     if (changed) { drawOverlay(); follow(); }
   }
   function request(p) { aim = p; if (!praf) praf = requestAnimationFrame(() => { praf = 0; paint(); }); }
@@ -244,15 +247,7 @@
   }
   function setFrame(i) { stop(); pos = wrap(i); preload(pos); request(pos); }
   function stop() { if (anim) { cancelAnimationFrame(anim); anim = null; } }
-  function settle() { // ease onto the nearest rendered angle rather than jumping to it
-    const from = pos, to = Math.round(pos), t0 = performance.now(), ms = 260 * Math.abs(to - from) + 60;
-    const step = (now) => {
-      const t = clamp((now - t0) / ms, 0, 1); pos = from + (to - from) * (1 - Math.pow(1 - t, 3)); request(pos);
-      if (t < 1) anim = requestAnimationFrame(step);
-      else { anim = null; moving = false; bld.classList.remove("moving"); pos = wrap(to); request(pos); follow(); }
-    };
-    anim = requestAnimationFrame(step);
-  }
+  function settle() { moving = false; bld.classList.remove("moving"); pos = wrap(Math.round(pos)); request(pos); follow(); }
   function rotateTo(target, done) { // eased turn along the shorter way round
     stop();
     let d = wrap(target - Math.round(pos)); if (d > N / 2) d -= N;
@@ -271,8 +266,8 @@
     let last = performance.now();
     const step = (now) => {
       const dt = Math.min(48, now - last); last = now;
-      pos += v * dt; v *= Math.pow(0.9945, dt); request(pos);
-      if (Math.abs(v) > 0.0015) anim = requestAnimationFrame(step); else { anim = null; settle(); }
+      pos += v * dt; v *= Math.pow(0.9935, dt); request(pos);
+      if (Math.abs(v) > 0.003) anim = requestAnimationFrame(step); else { anim = null; settle(); }
     };
     anim = requestAnimationFrame(step);
   }
@@ -310,7 +305,7 @@
 
   // drag to turn, tap to pick
   let drag = null;
-  const stepPx = () => clamp(app.clientWidth / 20, 16, 52); // pixels of drag per frame
+  const stepPx = () => clamp(app.clientWidth / 26, 12, 40); // pixels of drag per frame
   bld.addEventListener("pointerdown", (e) => {
     if (e.button) return;
     const wasMoving = !!anim; stop();
