@@ -296,3 +296,5 @@ p, h1, ul { margin: 0; padding: 0; }
 .room.has-pano:not(.plan-only) ~ .roomcta .daynight { display: flex; }
 .daynight button { flex: 1 1 0; min-width: 0; border: 0; background: none; color: var(--ink); font-weight: 600; font-size: 12.5px; padding: 7px 4px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .daynight button[aria-pressed="true"] { background: var(--glass-strong); box-shadow: 0 1px 6px rgba(20, 18, 12, .15); }
+.room.dip .pano, .room.dip .hots { opacity: 0 !important; transition: opacity .25s ease !important; }
+.room.has-pano { background: #0e0d0b; }

@@ -641,8 +641,14 @@
     evening = want;
     $("daynight").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     const n = order[si], v = cur.tour.views[n];
-    loadPano(panoSrc(v.img)).then((img) => { if (order[si] === n) pv.setImage(img, 600); }).catch(() => {});
-    if (!evening && HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && !evening) setTimeout(() => pv.setImage(hd, 0), 700); }).catch(() => {});
+    // the two lights are separate pictures: never blend them (that looks like the room morphing);
+    // dip to dark, swap, and come back
+    const want_ = evening;
+    Promise.all([loadPano(panoSrc(v.img)), new Promise((r) => { room.classList.add("dip"); setTimeout(r, 260); })]).then(([img]) => {
+      if (order[si] === n && evening === want_) pv.setImage(img, 0);
+      requestAnimationFrame(() => room.classList.remove("dip"));
+      if (!evening && HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && !evening) pv.setImage(hd, 0); }).catch(() => {});
+    }).catch(() => room.classList.remove("dip"));
   };
   $("roomMenu").onclick = () => roomMenu(!app.classList.contains("menu-open"));
   $("pano").addEventListener("pointerdown", () => roomMenu(false));
