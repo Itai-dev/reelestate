@@ -423,8 +423,31 @@
     }).catch(() => {});
   }
 
+  // Apartments with a filmed way in: the camera flies from the building to the balcony and through its door.
+  // frame: the angle the film starts from; ox, oy, w: the part of that frame the film opens on; first: the room it ends in.
+  const DIVE = { M11: { frame: 1, ox: 0.5358, oy: 0.5162, w: 0.4147, first: "004" } };
+  function dive(f, dv) {
+    const v = $("dive"); let done = false;
+    const finish = () => {
+      if (done) return; done = true;
+      openRoom(f, dv.first); setStage("room");
+      setTimeout(() => { v.classList.remove("on"); v.pause(); app.classList.remove("busy"); box.classList.remove("fly"); box.style.transform = ""; }, 450);
+    };
+    app.classList.add("busy");
+    v.src = `dives/${f.id}.mp4`; v.onended = finish; v.onerror = finish; v.onclick = finish; v.load();
+    rotateTo(dv.frame, () => { // close in on the part of the picture the film starts from, then let the film take over
+      const r = box.getBoundingClientRect(), a = app.getBoundingClientRect();
+      const sc = Math.max(a.width / (r.width * dv.w), a.height / (r.width * dv.w * 0.5625));
+      box.style.transformOrigin = `${dv.ox * 100}% ${dv.oy * 100}%`;
+      box.classList.add("fly");
+      box.style.transform = `translate(${a.left + a.width / 2 - (r.left + r.width * dv.ox)}px, ${a.top + a.height / 2 - (r.top + r.height * dv.oy)}px) scale(${sc})`;
+      setTimeout(() => { v.classList.add("on"); const p = v.play(); if (p) p.catch(finish); }, 1050);
+      setTimeout(finish, 12000); // never leave the visitor waiting on a film that did not start
+    });
+  }
   function enter() {
     const f = byId[sel]; if (!f) return;
+    if (DIVE[f.id] && f.tour && !reduce) { dive(f, DIVE[f.id]); return; }
     const s = shapes[fi][sel];
     const start = () => { openRoom(f); setStage("room"); };
     if (!s || reduce) { start(); return; }
@@ -506,7 +529,7 @@
   }
   const stepSpace = (d) => cur && goSpace(si + d);
 
-  function openRoom(f) {
+  function openRoom(f, startAt) {
     cur = f;
     order = f.tour ? f.tour.order.filter((n) => f.spaces.some((s) => s.n === n)) : f.spaces.map((s) => s.n);
     room.classList.toggle("plan-only", !f.tour);
@@ -524,7 +547,7 @@
       : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
       : "Wizualizacje wnętrz tego mieszkania są w przygotowaniu. Na planie zaznaczono pomieszczenia.";
     bigPlan(false);
-    goSpace(0, true);
+    goSpace(Math.max(0, order.indexOf(startAt)), true);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
     tell("enter", { id: f.id });
   }
