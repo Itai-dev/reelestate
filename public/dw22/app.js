@@ -515,7 +515,7 @@
     $("ask").href = `mailto:biuro@dw22.pl?subject=${encodeURIComponent(`Zapytanie o mieszkanie ${f.id} (DW22)`)}`;
     $("ask").onclick = () => tell("enquire", { id: f.id });
     $("roomPdf").href = f.pdf;
-    $("walk").hidden = !WALK.includes(f.id); $("walk").href = `walk.html?m=${f.id}`; // free walk through a 3D model, where one exists
+    $("walk").hidden = !WALK.includes(f.id); $("walk").href = `film.html?m=${f.id}`; // the filmed walk through the apartment, where one exists
     $("note").textContent = f.tour
       ? pv ? "Wizualizacja poglądowa · widok 360° · przeciągnij, aby się rozejrzeć"
       : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
