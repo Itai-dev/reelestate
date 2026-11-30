@@ -170,16 +170,23 @@
     for (let k = 0; k <= N / 2; k++) { if (ready[wrap(i + k)]) return wrap(i + k); if (ready[wrap(i - k)]) return wrap(i - k); }
     return -1;
   }
-  function paint() {
-    const i = nearestReady(Math.round(aim));
-    if (i < 0) return;
-    const changed = i !== fi || !started;
-    fi = i; started = true;
-    const im = imgs[i];
+  function drawImg(im) {
     if (im.naturalWidth > im.naturalHeight * 1.1) { // a frame without the extra scenery: only the middle band is picture
       ctx.fillStyle = "#5f6b5a"; ctx.fillRect(0, 0, cv.width, cv.height);
       ctx.drawImage(im, 0, TOP * cv.height, cv.width, MID * cv.height);
     } else ctx.drawImage(im, 0, 0, cv.width, cv.height);
+  }
+  // Between two rendered angles the picture is a blend of both, so a turn flows instead of stepping.
+  function paint() {
+    const base = Math.floor(aim), t = aim - base, a = wrap(base), b = wrap(base + 1);
+    const i = nearestReady(Math.round(aim));
+    if (i < 0) return;
+    const changed = i !== fi || !started;
+    fi = i; started = true;
+    if (t > 0.001 && t < 0.999 && ready[a] && ready[b]) {
+      ctx.globalAlpha = 1; drawImg(imgs[a]);
+      ctx.globalAlpha = t; drawImg(imgs[b]); ctx.globalAlpha = 1;
+    } else drawImg(imgs[i]);
     if (changed) { drawOverlay(); follow(); }
   }
   function request(p) { aim = p; if (!praf) praf = requestAnimationFrame(() => { praf = 0; paint(); }); }
@@ -198,7 +205,15 @@
   }
   function setFrame(i) { stop(); pos = wrap(i); preload(pos); request(pos); }
   function stop() { if (anim) { cancelAnimationFrame(anim); anim = null; } }
-  function settle() { moving = false; bld.classList.remove("moving"); pos = wrap(Math.round(pos)); request(pos); follow(); }
+  function settle() { // ease onto the nearest rendered angle rather than jumping to it
+    const from = pos, to = Math.round(pos), t0 = performance.now(), ms = 260 * Math.abs(to - from) + 60;
+    const step = (now) => {
+      const t = clamp((now - t0) / ms, 0, 1); pos = from + (to - from) * (1 - Math.pow(1 - t, 3)); request(pos);
+      if (t < 1) anim = requestAnimationFrame(step);
+      else { anim = null; moving = false; bld.classList.remove("moving"); pos = wrap(to); request(pos); follow(); }
+    };
+    anim = requestAnimationFrame(step);
+  }
   function rotateTo(target, done) { // eased turn along the shorter way round
     stop();
     let d = wrap(target - Math.round(pos)); if (d > N / 2) d -= N;
@@ -217,8 +232,8 @@
     let last = performance.now();
     const step = (now) => {
       const dt = Math.min(48, now - last); last = now;
-      pos += v * dt; v *= Math.pow(0.9935, dt); request(pos);
-      if (Math.abs(v) > 0.003) anim = requestAnimationFrame(step); else { anim = null; settle(); }
+      pos += v * dt; v *= Math.pow(0.9945, dt); request(pos);
+      if (Math.abs(v) > 0.0015) anim = requestAnimationFrame(step); else { anim = null; settle(); }
     };
     anim = requestAnimationFrame(step);
   }
@@ -256,7 +271,7 @@
 
   // drag to turn, tap to pick
   let drag = null;
-  const stepPx = () => clamp(app.clientWidth / 26, 12, 40); // pixels of drag per frame
+  const stepPx = () => clamp(app.clientWidth / 20, 16, 52); // pixels of drag per frame
   bld.addEventListener("pointerdown", (e) => {
     if (e.button) return;
     const wasMoving = !!anim; stop();
@@ -376,26 +391,14 @@
   let pv = null, links = [], looked = false;
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
-  const lensFov = () => {
-    const w = app.clientWidth || 1, h = app.clientHeight || 1, long = ((h > w ? 80 : 92) * Math.PI) / 360;
-    return 2 * Math.atan((Math.tan(long) * Math.hypot(w, h)) / Math.max(w, h));
-  };
-  let lensAnim = 0, quiet = false;
-  const lens = () => { cancelAnimationFrame(lensAnim); pv.fov = lensFov(); pv.invalidate(); };
-  // the lens that shows exactly what a 16:9 film with this horizontal angle shows when it covers the screen
-  const filmFov = (deg) => {
-    const w = app.clientWidth || 1, h = app.clientHeight || 1, d = Math.hypot(w, h), th = Math.tan((deg * Math.PI) / 360);
-    return 2 * Math.atan(w / h >= 16 / 9 ? (th * d) / w : (th * 0.5625 * d) / h);
-  };
-  function easeLens(ms) { // from the film's lens back to the usual one
-    const from = pv.fov, t0 = performance.now();
-    const step = (now) => { const t = clamp((now - t0) / ms, 0, 1); pv.fov = from + (lensFov() - from) * ease(t); pv.invalidate(); if (t < 1) lensAnim = requestAnimationFrame(step); };
-    cancelAnimationFrame(lensAnim); lensAnim = requestAnimationFrame(step);
-  }
   if (pv) {
     room.classList.add("has-pano");
     pv.wheelZoom = false; // the page around the frame keeps its scroll
     // a natural lens: the long side of the screen sees about 80° on a phone held upright and 92° on a wide screen
+    const lens = () => {
+      const w = app.clientWidth || 1, h = app.clientHeight || 1, long = ((h > w ? 80 : 92) * Math.PI) / 360;
+      pv.fov = 2 * Math.atan((Math.tan(long) * Math.hypot(w, h)) / Math.max(w, h)); pv.invalidate();
+    };
     lens(); addEventListener("resize", lens);
     pv.onTouch = () => { looked = true; bigPlan(false); };
     pv.onFrame = () => {
@@ -431,51 +434,12 @@
       if (order[si] !== n || cur.tour.views[n] !== v) return;
       pv.setImage(img, first ? 0 : 420);
       pv.lookAt(yaw0, 0);
-      if (!looked && !reduce && !quiet) pv.autoRotate(0.05);
+      if (!looked && !reduce) pv.autoRotate(0.05);
     }).catch(() => {});
   }
 
-  // Apartments with a filmed way in: the camera flies from the building to the balcony and through its door.
-  // frame: the angle the film starts from; ox, oy, w: the part of that frame the film opens on; first: the room it ends in.
-  // hfov: the horizontal angle of the film's last frame, which is the 360° room seen straight ahead.
-  const DIVE = { M11: { frame: 34, ox: 0.3733, oy: 0.5, w: 0.4545, first: "004", hfov: 90, focus: 0.7 } };
-  // focus: where the balcony is across the film's first frame; a screen narrower than the film starts on it and drifts to the middle.
-  function dive(f, dv) {
-    const v = $("dive"); let done = false;
-    const finish = () => {
-      if (done) return; done = true;
-      quiet = true; openRoom(f, dv.first); setStage("room");
-      if (pv) { cancelAnimationFrame(lensAnim); pv.fov = filmFov(dv.hfov); pv.invalidate(); }
-      // the room is already showing the film's last picture when the film lets go
-      setTimeout(() => {
-        v.style.transition = ""; v.classList.remove("on"); v.pause(); app.classList.remove("busy", "diving"); box.classList.remove("dive-in"); box.style.transform = "";
-        setTimeout(() => { quiet = false; if (pv) easeLens(1400); }, 500);
-      }, 500);
-    };
-    app.classList.add("busy", "diving");
-    if (pv && f.tour.views[dv.first]) loadPano(`pano/${f.tour.views[dv.first].img}.webp`).catch(() => {});
-    v.src = `dives/${f.id}.mp4`; v.onended = finish; v.onerror = finish; v.onclick = finish; v.load();
-    rotateTo(dv.frame, () => { // close in on the part of the picture the film starts from, then let the film take over
-      const r = box.getBoundingClientRect(), a = app.getBoundingClientRect();
-      const sc = Math.max(a.width / (r.width * dv.w), a.height / (r.width * dv.w * 0.5625));
-      const wf = a.height * (16 / 9), spare = wf - a.width; // the film is wider than the screen by this much
-      const p0 = spare > 1 ? clamp((dv.focus * wf - a.width / 2) / spare, 0, 1) : 0.5;
-      const ox = dv.ox + (spare > 1 ? ((p0 * spare + a.width / 2) / wf - 0.5) * dv.w : 0);
-      v.style.transition = "none"; v.style.objectPosition = `${p0 * 100}% 50%`;
-      box.style.transformOrigin = `${ox * 100}% ${dv.oy * 100}%`;
-      box.classList.add("dive-in");
-      box.style.transform = `translate(${a.left + a.width / 2 - (r.left + r.width * ox)}px, ${a.top + a.height / 2 - (r.top + r.height * dv.oy)}px) scale(${sc})`;
-      setTimeout(() => {
-        v.style.transition = ""; v.classList.add("on");
-        const p = v.play(); if (p) p.catch(finish);
-        requestAnimationFrame(() => { v.style.transition = "opacity .35s ease, object-position 4.6s cubic-bezier(.45, 0, .55, 1) .4s"; v.style.objectPosition = "50% 50%"; });
-      }, 1150);
-      setTimeout(finish, 12000); // never leave the visitor waiting on a film that did not start
-    });
-  }
   function enter() {
     const f = byId[sel]; if (!f) return;
-    if (DIVE[f.id] && f.tour && !reduce) { dive(f, DIVE[f.id]); return; }
     const s = shapes[fi][sel];
     const start = () => { openRoom(f); setStage("room"); };
     if (!s || reduce) { start(); return; }
@@ -557,7 +521,7 @@
   }
   const stepSpace = (d) => cur && goSpace(si + d);
 
-  function openRoom(f, startAt) {
+  function openRoom(f) {
     cur = f;
     order = f.tour ? f.tour.order.filter((n) => f.spaces.some((s) => s.n === n)) : f.spaces.map((s) => s.n);
     room.classList.toggle("plan-only", !f.tour);
@@ -575,7 +539,7 @@
       : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
       : "Wizualizacje wnętrz tego mieszkania są w przygotowaniu. Na planie zaznaczono pomieszczenia.";
     bigPlan(false);
-    goSpace(Math.max(0, order.indexOf(startAt)), true);
+    goSpace(0, true);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
     tell("enter", { id: f.id });
   }
