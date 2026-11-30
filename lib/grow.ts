@@ -2,6 +2,8 @@
 // recurring billing. Docs: https://developers.grow.business/
 // All calls must come from the server; Grow blocks browser requests.
 
+import { makeT, type T } from "./i18n";
+
 const BASE = process.env.GROW_ENV === "production" ? "https://secure.meshulam.co.il" : "https://sandbox.meshulam.co.il";
 const API = `${BASE}/api/light/server/1.0`;
 
@@ -20,9 +22,9 @@ async function call(method: string, fields: Record<string, string | undefined>):
   return json;
 }
 
-function errText(r: GrowResponse) {
+function errText(r: GrowResponse, t: T) {
   if (typeof r.err === "string") return r.err;
-  return r.err?.message || "שגיאה מצד חברת הסליקה";
+  return r.err?.message || t("שגיאה מצד חברת הסליקה", "Error from the payment provider");
 }
 
 // Grow rejects "special characters" in some fields, so ids travel without dashes.
@@ -41,7 +43,7 @@ export async function createPaymentProcess(o: {
   successUrl: string;
   cancelUrl: string;
   notifyUrl: string;
-}) {
+}, t: T = makeT("he")) {
   const r = await call("createPaymentProcess", {
     pageCode: o.recurring ? process.env.GROW_PAGE_CODE_RECURRING : process.env.GROW_PAGE_CODE_ONETIME,
     userId: process.env.GROW_USER_ID,
@@ -58,7 +60,7 @@ export async function createPaymentProcess(o: {
     cField1: compactId(o.paymentId),
     notifyUrl: o.notifyUrl,
   });
-  if (String(r.status) !== "1" || typeof r.data !== "object" || !r.data) throw new Error(errText(r));
+  if (String(r.status) !== "1" || typeof r.data !== "object" || !r.data) throw new Error(errText(r, t));
   return {
     url: String(r.data.url),
     processId: String(r.data.processId),
@@ -102,7 +104,7 @@ export async function approveTransaction(recurring: boolean, d: Record<string, u
 }
 
 // Stops a monthly charge (changeStatus 2 = canceled).
-export async function cancelDirectDebit(t: { transactionId: string; transactionToken: string; asmachta: string }) {
+export async function cancelDirectDebit(t: { transactionId: string; transactionToken: string; asmachta: string }, tr: T = makeT("he")) {
   const r = await call("updateDirectDebit", {
     userId: process.env.GROW_USER_ID,
     apiKey: process.env.GROW_API_KEY,
@@ -111,7 +113,7 @@ export async function cancelDirectDebit(t: { transactionId: string; transactionT
     asmachta: t.asmachta,
     changeStatus: "2",
   });
-  if (String(r.status) !== "1") throw new Error(errText(r));
+  if (String(r.status) !== "1") throw new Error(errText(r, tr));
 }
 
 // Grow posts form fields like data[transactionId] or data[customFields][cField1].

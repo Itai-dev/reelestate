@@ -2,22 +2,37 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { authConfigured, currentUser, ensureProfile, supabaseAdmin, usableCredits } from "@/lib/supabase";
-import { PLANS, ils, isPlanId } from "@/lib/plans";
+import { PLANS, ils, isPlanId, planText } from "@/lib/plans";
+import { getT, getLang } from "@/lib/i18n-server";
+import type { Lang, T } from "@/lib/i18n";
 import CancelButton from "./CancelButton";
 
-export const metadata: Metadata = { title: "החשבון — Reel Estate" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("החשבון — Reel Estate", "Account — Reel Estate") };
+}
 export const dynamic = "force-dynamic";
 
 type Row = { id: string; kind: string; product: string; amount: number; credits: number; status: string; created_at: string };
 
-const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("he-IL", { day: "numeric", month: "long", year: "numeric" }) : "");
-const KIND: Record<string, string> = { subscription: "מנוי", renewal: "חידוש חודשי", topup: "קרדיטים" };
-const STATUS: Record<string, string> = { paid: "שולם", pending: "ממתין", failed: "נכשל" };
+const dateIn = (lang: Lang) => (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString(lang === "en" ? "en-GB" : "he-IL", { day: "numeric", month: "long", year: "numeric" }) : "";
+const kinds = (t: T): Record<string, string> => ({
+  subscription: t("מנוי", "Subscription"),
+  renewal: t("חידוש חודשי", "Monthly renewal"),
+  topup: t("קרדיטים", "Credits"),
+});
+const statuses = (t: T): Record<string, string> => ({ paid: t("שולם", "Paid"), pending: t("ממתין", "Pending"), failed: t("נכשל", "Failed") });
 
 export default async function AccountPage() {
   if (!authConfigured()) redirect("/");
   const user = await currentUser();
   if (!user) redirect("/login?next=/account");
+  const lang = await getLang();
+  const t = await getT();
+  const date = dateIn(lang);
+  const KIND = kinds(t);
+  const STATUS = statuses(t);
   const p = await ensureProfile(user);
   const credits = usableCredits(p);
   const { data } = await supabaseAdmin()
@@ -28,38 +43,44 @@ export default async function AccountPage() {
     .order("created_at", { ascending: false })
     .limit(12);
   const payments = (data ?? []) as Row[];
-  const plan = isPlanId(p.plan) ? PLANS[p.plan] : null;
+  const plan = isPlanId(p.plan) ? { ...PLANS[p.plan], name: planText(lang, p.plan).name } : null;
 
   return (
     <main className="page narrow">
       <header className="page-head">
-        <h1>החשבון</h1>
+        <h1>{t("החשבון", "Account")}</h1>
         <p dir="ltr" className="account-email">
           {user.email}
         </p>
       </header>
 
       <section className="panel account-credits" aria-labelledby="credits-h">
-        <h2 id="credits-h">קרדיטים</h2>
+        <h2 id="credits-h">{t("קרדיטים", "Credits")}</h2>
         <p className="big-number">{credits.total}</p>
         <p className="fine">
-          {credits.plan} מהמסלול{p.current_period_end && credits.plan ? ` (עד ${date(p.current_period_end)})` : ""}, {credits.extra} נוספים שלא פגים
+          {t(
+            `${credits.plan} מהמסלול${p.current_period_end && credits.plan ? ` (עד ${date(p.current_period_end)})` : ""}, ${credits.extra} נוספים שלא פגים`,
+            `${credits.plan} from your plan${p.current_period_end && credits.plan ? ` (until ${date(p.current_period_end)})` : ""}, ${credits.extra} extra that never expire`,
+          )}
         </p>
         <Link className="btn btn-outline btn-small" href="/pricing#packs">
-          קניית קרדיטים
+          {t("קניית קרדיטים", "Buy credits")}
         </Link>
       </section>
 
       <section className="panel" aria-labelledby="plan-h">
-        <h2 id="plan-h">מנוי</h2>
+        <h2 id="plan-h">{t("מנוי", "Subscription")}</h2>
         {plan && p.sub_status === "active" && (
           <>
             <p>
-              מסלול {plan.name}, {ils(plan.price)} לחודש. החיוב הבא בסביבות {date(p.current_period_end)}.
+              {t(
+                `מסלול ${plan.name}, ${ils(plan.price)} לחודש. החיוב הבא בסביבות ${date(p.current_period_end)}.`,
+                `${plan.name} plan, ${ils(plan.price)} a month. Next charge around ${date(p.current_period_end)}.`,
+              )}
             </p>
             <div className="row-actions">
               <Link className="btn btn-outline btn-small" href="/pricing">
-                החלפת מסלול
+                {t("החלפת מסלול", "Change plan")}
               </Link>
               <CancelButton until={date(p.current_period_end)} />
             </div>
@@ -67,24 +88,32 @@ export default async function AccountPage() {
         )}
         {plan && p.sub_status === "canceled" && (
           <p>
-            מסלול {plan.name} בוטל. הקרדיטים זמינים עד {date(p.current_period_end)}. <Link href="/pricing">חידוש מנוי</Link>
+            {t(
+              `מסלול ${plan.name} בוטל. הקרדיטים זמינים עד ${date(p.current_period_end)}.`,
+              `The ${plan.name} plan was cancelled. Your credits are available until ${date(p.current_period_end)}.`,
+            )}{" "}
+            <Link href="/pricing">{t("חידוש מנוי", "Renew subscription")}</Link>
           </p>
         )}
         {plan && p.sub_status === "past_due" && (
           <p className="error-inline">
-            החיוב החודשי האחרון נכשל, ולכן קרדיטי המסלול מושהים. עדכנו אמצעי תשלום דרך <Link href="/pricing">בחירת מסלול מחדש</Link>.
+            {t(
+              "החיוב החודשי האחרון נכשל, ולכן קרדיטי המסלול מושהים. עדכנו אמצעי תשלום דרך ",
+              "The last monthly charge failed, so your plan credits are on hold. Update your payment method by ",
+            )}
+            <Link href="/pricing">{t("בחירת מסלול מחדש", "choosing a plan again")}</Link>.
           </p>
         )}
         {(!plan || p.sub_status === "none") && (
           <p>
-            אין מנוי. <Link href="/pricing">לבחירת מסלול</Link>
+            {t("אין מנוי.", "No subscription.")} <Link href="/pricing">{t("לבחירת מסלול", "Choose a plan")}</Link>
           </p>
         )}
       </section>
 
       {payments.length > 0 && (
         <section className="panel" aria-labelledby="pay-h">
-          <h2 id="pay-h">תשלומים</h2>
+          <h2 id="pay-h">{t("תשלומים", "Payments")}</h2>
           <table className="payments">
             <tbody>
               {payments.map((r) => (
@@ -92,19 +121,19 @@ export default async function AccountPage() {
                   <td>{date(r.created_at)}</td>
                   <td>{KIND[r.kind] ?? r.kind}</td>
                   <td>{ils(Number(r.amount))}</td>
-                  <td>{r.credits} קרדיטים</td>
+                  <td>{t(`${r.credits} קרדיטים`, `${r.credits} ${r.credits === 1 ? "credit" : "credits"}`)}</td>
                   <td>{STATUS[r.status] ?? r.status}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="fine">הקבלות נשלחות במייל מחברת הסליקה Grow.</p>
+          <p className="fine">{t("הקבלות נשלחות במייל מחברת הסליקה Grow.", "Receipts are emailed by the payment processor Grow.")}</p>
         </section>
       )}
 
       <form action="/auth/signout" method="post">
         <button className="link" type="submit">
-          התנתקות
+          {t("התנתקות", "Sign out")}
         </button>
       </form>
     </main>

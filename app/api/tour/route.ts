@@ -4,6 +4,7 @@ import { CREDITS_PER_TOUR_IMAGE } from "@/lib/plans";
 import { CLOSEUP_PROMPT, isTourLight, lightPrompt, panoPrompt } from "@/lib/tour";
 import { access } from "@/lib/access";
 import { supabaseAdmin } from "@/lib/supabase";
+import { getT } from "@/lib/i18n-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,14 +17,15 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const gate = await access(req);
   if (gate instanceof Response) return gate;
+  const t = await getT();
   const m = mode();
-  if (m === "demo") return Response.json({ error: "חסר FAL_KEY" }, { status: 400 });
+  if (m === "demo") return Response.json({ error: t("חסר FAL_KEY", "FAL_KEY is missing") }, { status: 400 });
 
   const b = (await req.json().catch(() => null)) as { kind?: unknown; imageUrl?: unknown; room?: unknown; light?: unknown; style?: unknown } | null;
   const kind = b?.kind;
   const imageUrl = b?.imageUrl;
   if (!isTourKey(kind) || typeof imageUrl !== "string" || (m !== "mock" && !isFalMediaUrl(imageUrl))) {
-    return Response.json({ error: "בקשה חסרה" }, { status: 400 });
+    return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
   }
 
   let prompt: string;
@@ -31,7 +33,7 @@ export async function POST(req: Request) {
     const room = (ROOMS.some((r) => r.id === b?.room) ? b!.room : "other") as RoomId;
     prompt = panoPrompt(room, typeof b?.style === "string" ? b.style.slice(0, 400) : undefined);
   } else if (kind === "panoLight") {
-    if (!isTourLight(b?.light) || b.light === "day") return Response.json({ error: "בקשה חסרה" }, { status: 400 });
+    if (!isTourLight(b?.light) || b.light === "day") return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
     prompt = lightPrompt(b.light);
   } else {
     prompt = CLOSEUP_PROMPT;
@@ -41,8 +43,8 @@ export async function POST(req: Request) {
   if (gate.user) {
     const { data, error } = await supabaseAdmin().rpc("re_spend_credits" as never, { p_user: gate.user.id, p_amount: CREDITS_PER_TOUR_IMAGE, p_model: kind } as never);
     if (error) {
-      if (error.message.includes("insufficient_credits")) return Response.json({ error: "נגמרו הקרדיטים", code: "no_credits" }, { status: 402 });
-      return Response.json({ error: "לא הצלחנו לחייב קרדיטים" }, { status: 500 });
+      if (error.message.includes("insufficient_credits")) return Response.json({ error: t("נגמרו הקרדיטים", "You're out of credits"), code: "no_credits" }, { status: 402 });
+      return Response.json({ error: t("לא הצלחנו לחייב קרדיטים", "We couldn't charge credits") }, { status: 500 });
     }
     genId = data as unknown as string;
   }
@@ -58,7 +60,7 @@ export async function POST(req: Request) {
       requestId = res.request_id;
     }
   } catch (e) {
-    const msg = errorMessage(e);
+    const msg = errorMessage(e, t);
     if (genId) await supabaseAdmin().rpc("re_refund_generation" as never, { p_gen: genId, p_error: msg } as never);
     return Response.json({ error: msg }, { status: 502 });
   }
