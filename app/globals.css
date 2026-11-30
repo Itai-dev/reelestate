@@ -7744,3 +7744,12 @@ body:has(.tour-page) .site-foot {
 .nav-links .lang-switch:hover {
   color: var(--ink);
 }
+
+/* in English the logo leads and the links follow */
+[dir="ltr"] .nav-inner {
+  flex-direction: row-reverse;
+}
+
+[dir="ltr"] .nav-links {
+  margin-inline: auto 0;
+}
