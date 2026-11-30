@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DW22 — spacer po mieszkaniu</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: #1b1a18; font-family: Barlow, system-ui, sans-serif; color: #fff; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: ns-resize; }
+  body::after { content: ""; position: fixed; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .4), transparent 20%, transparent 68%, rgba(0, 0, 0, .55)); }
+  .ui { position: fixed; z-index: 2; }
+  .brand { left: 16px; top: 16px; background: #fff; color: #1d1c1a; font-weight: 700; font-size: 24px; padding: 5px 11px; border-radius: 9px; text-decoration: none; }
+  .brand b { color: #a8905f; }
+  .where { right: 16px; top: 14px; text-align: right; text-shadow: 0 1px 10px rgba(0, 0, 0, .6); }
+  .where small { display: block; font-weight: 500; opacity: .9; }
+  .where strong { font-size: 26px; }
+  .pill { border: 1px solid rgba(255, 255, 255, .6); background: rgba(20, 18, 12, .45); color: #fff; border-radius: 999px; padding: 9px 15px; font: 600 14px Barlow, sans-serif; backdrop-filter: blur(8px); text-decoration: none; cursor: pointer; white-space: nowrap; }
+  .pill[aria-pressed="true"], .pill[aria-current] { background: #fff; color: #1d1c1a; border-color: #fff; }
+  .side { right: 16px; top: 84px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .lights { display: flex; gap: 6px; }
+  .mini { left: 16px; bottom: 74px; width: min(26vw, 300px); background: #fff; border-radius: 12px; padding: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); line-height: 0; }
+  .mini img { width: 100%; display: block; }
+  .mini svg { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); overflow: visible; }
+  .bar { left: 16px; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 10px; }
+  .play { width: 44px; height: 44px; padding: 0; font-size: 16px; flex: none; }
+  .rooms { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; touch-action: pan-x; }
+  .rooms::-webkit-scrollbar { display: none; }
+  .track { left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .25); }
+  .track i { display: block; height: 100%; width: 0; background: #a8905f; }
+  .hint { left: 50%; top: 46%; transform: translate(-50%, -50%); background: rgba(20, 18, 12, .72); padding: 10px 16px; border-radius: 14px; font-weight: 500; font-size: 14px; text-align: center; max-width: calc(100% - 32px); pointer-events: none; transition: opacity .6s; backdrop-filter: blur(8px); }
+  .note { right: 16px; bottom: 70px; font-size: 12px; background: rgba(20, 18, 12, .45); padding: 5px 10px; border-radius: 999px; backdrop-filter: blur(6px); }
+  @media (max-width: 640px) { .mini { width: 108px; bottom: 70px; } .where strong { font-size: 21px; } .note { display: none; } .pill { padding: 8px 12px; font-size: 13px; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a class="ui brand" id="home" href="index.html">DW<b>22</b></a>
+<p class="ui where"><small id="apt"></small><strong id="room"></strong></p>
+<div class="ui side">
+  <div class="lights" id="lights" hidden></div>
+  <a class="pill" id="views" href="index.html">Widoki 360°</a>
+</div>
+<div class="ui mini"><img id="plan" alt="Plan mieszkania"><svg id="map"></svg></div>
+<p class="ui note">Wizualizacja poglądowa</p>
+<div class="ui bar">
+  <button class="pill play" id="play" aria-label="Odtwórz spacer">▶</button>
+  <div class="rooms" id="rooms"></div>
+</div>
+<div class="ui track"><i id="prog"></i></div>
+<p class="ui hint" id="hint">Przewijaj lub przeciągnij, aby iść przez mieszkanie</p>
+<script src="data.js"></script>
+<script>
+(async () => {
+  // A walk through the apartment as one continuous film, moved by scrolling or dragging: forward is
+  // further into the apartment, back is back. films/<id>/meta.json lists the frames, where each
+  // room begins and the lightings that exist; the plan shows where you are.
+  const $ = (id) => document.getElementById(id);
+  const q = new URLSearchParams(location.search), id = (q.get("m") || "M11").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const F = await (await fetch(`films/${id}/meta.json`)).json();
+  const apt = (window.DW22 && (DW22.flats || DW22.apts) || []).find((a) => a.id === id) || null;
+  const N = F.frames, canvas = $("c"), g = canvas.getContext("2d");
+  const LIGHTS = { day: "Dzień", sunset: "Zachód", night: "Noc" };
+  let light = F.lights[0], pos = 0, aim = 0, playing = false, last = 0, dirty = true, touched = false;
+  $("apt").textContent = `Mieszkanie ${id}`; $("plan").src = `plans/${id}.webp`;
+  $("views").href = `index.html?m=${id}&in=1`; $("home").href = `index.html?m=${id}`;
+
+  const imgs = {}; // light → frames
+  const src = (l, i) => `films/${id}/${l}/${String(i + 1).padStart(4, "0")}.webp`;
+  function load(l, i) {
+    const set = (imgs[l] = imgs[l] || []);
+    if (set[i]) return set[i];
+    const im = new Image(); im.decoding = "async"; im.src = src(l, i);
+    im.onload = () => { im.ok = true; if (l === light && Math.abs(i - pos) < 3) dirty = true; };
+    return (set[i] = im);
+  }
+  function warm(l) { // nearest frames first, a few at a time
+    const order = [...Array(N).keys()].sort((a, b) => Math.abs(a - pos) - Math.abs(b - pos)); let k = 0;
+    const next = () => { if (k >= order.length || l !== light) return; const im = load(l, order[k++]); if (im.ok) next(); else { im.addEventListener("load", next, { once: true }); im.addEventListener("error", next, { once: true }); } };
+    for (let i = 0; i < 6; i++) next();
+  }
+  const ready = (l, i) => { const set = imgs[l] || []; for (let d = 0; d < N; d++) { for (const j of [i - d, i + d]) if (set[j] && set[j].ok) return set[j]; } return null; };
+
+  function size() { const d = Math.min(2, devicePixelRatio || 1); canvas.width = innerWidth * d; canvas.height = innerHeight * d; dirty = true; }
+  addEventListener("resize", size); size();
+  function draw() {
+    const im = ready(light, Math.round(pos)); if (!im) return;
+    const s = Math.max(canvas.width / im.naturalWidth, canvas.height / im.naturalHeight), w = im.naturalWidth * s, h = im.naturalHeight * s;
+    g.drawImage(im, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  }
+
+  // rooms along the film, and the dot on the plan
+  const marks = F.marks, name = (n) => { const s = apt && apt.spaces && apt.spaces.find((x) => x.n === n); return s ? s.name : (F.names && F.names[n]) || n; };
+  $("rooms").innerHTML = marks.map((m, i) => `<button class="pill" data-i="${i}">${name(m.n)}</button>`).join("");
+  $("rooms").onclick = (e) => { const b = e.target.closest("button"); if (b) { playing = false; aim = marks[+b.dataset.i].at; nudge(); } };
+  const map = $("map"), W = F.plan.w, H = F.plan.h; map.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  map.innerHTML = `<polyline fill="none" stroke="#a8905f" stroke-opacity=".5" stroke-width="${W * 0.006}" stroke-dasharray="${W * 0.014}" points="${marks.map((m) => `${m.cam[0] * W},${m.cam[1] * H}`).join(" ")}"/><circle id="dot" r="${W * 0.022}" fill="#a8905f" stroke="#fff" stroke-width="${W * 0.007}"/>`;
+  const dot = map.querySelector("#dot");
+  let shown = -1;
+  function place() {
+    let k = 0; while (k < marks.length - 1 && marks[k + 1].at <= pos) k++;
+    const a = marks[k], b = marks[Math.min(k + 1, marks.length - 1)], t = b.at > a.at ? (pos - a.at) / (b.at - a.at) : 0;
+    dot.setAttribute("cx", (a.cam[0] + (b.cam[0] - a.cam[0]) * t) * W); dot.setAttribute("cy", (a.cam[1] + (b.cam[1] - a.cam[1]) * t) * H);
+    const near = t > 0.5 ? Math.min(k + 1, marks.length - 1) : k;
+    if (near !== shown) { shown = near; $("room").textContent = name(marks[near].n); [...$("rooms").children].forEach((c, i) => { if (i === near) { c.setAttribute("aria-current", "true"); $("rooms").scrollTo({ left: c.offsetLeft - ($("rooms").clientWidth - c.offsetWidth) / 2, behavior: "smooth" }); } else c.removeAttribute("aria-current"); }); }
+    $("prog").style.width = (pos / (N - 1)) * 100 + "%";
+  }
+
+  if (F.lights.length > 1) {
+    $("lights").hidden = false;
+    $("lights").innerHTML = F.lights.map((l) => `<button class="pill" data-l="${l}" aria-pressed="${l === light}">${LIGHTS[l] || l}</button>`).join("");
+    $("lights").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; light = b.dataset.l; [...$("lights").children].forEach((c) => c.setAttribute("aria-pressed", c === b)); warm(light); dirty = true; };
+  }
+
+  const nudge = () => { if (!touched) { touched = true; $("hint").style.opacity = 0; } };
+  const clamp = (v) => Math.max(0, Math.min(N - 1, v));
+  addEventListener("wheel", (e) => { e.preventDefault(); playing = false; aim = clamp(aim + e.deltaY * 0.035); nudge(); }, { passive: false });
+  let drag = null;
+  canvas.addEventListener("pointerdown", (e) => { drag = { y: e.clientY, x: e.clientX, a: aim }; canvas.setPointerCapture(e.pointerId); playing = false; });
+  canvas.addEventListener("pointermove", (e) => { if (!drag) return; const d = (drag.y - e.clientY) + (drag.x - e.clientX); aim = clamp(drag.a + d * (N / (innerHeight * 3.2))); if (Math.abs(d) > 6) nudge(); });
+  const end = () => (drag = null); canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
+  addEventListener("keydown", (e) => { const d = { ArrowUp: 6, ArrowRight: 6, ArrowDown: -6, ArrowLeft: -6, PageDown: 30, PageUp: -30 }[e.key]; if (d) { playing = false; aim = clamp(aim + d); nudge(); e.preventDefault(); } if (e.key === " ") { $("play").click(); e.preventDefault(); } });
+  $("play").onclick = () => { playing = !playing; if (playing && aim >= N - 1.5) aim = pos = 0; nudge(); };
+
+  function frame(t) {
+    const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+    if (playing) { aim = clamp(aim + F.fps * dt); if (aim >= N - 1) playing = false; }
+    const before = Math.round(pos); pos += (aim - pos) * Math.min(1, dt * 9);
+    if (Math.abs(aim - pos) < 0.02) pos = aim;
+    if (Math.round(pos) !== before) dirty = true;
+    if (dirty) { dirty = false; draw(); place(); }
+    $("play").textContent = playing ? "❚❚" : "▶";
+    requestAnimationFrame(frame);
+  }
+  warm(light); place(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
