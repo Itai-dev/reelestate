@@ -422,7 +422,7 @@
   const space = (n) => cur.spaces.find((s) => s.n === n);
 
   // 360° rooms: look around freely, and step to the next room through the labels in the picture
-  let pv = null, links = [], looked = false;
+  let pv = null, links = [], touchedAt = 0, drift = [];
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
@@ -434,7 +434,10 @@
       pv.fov = 2 * Math.atan((Math.tan(long) * Math.hypot(w, h)) / Math.max(w, h)); pv.invalidate();
     };
     lens(); addEventListener("resize", lens);
-    pv.onTouch = () => { looked = true; bigPlan(false); };
+    pv.onTouch = () => bigPlan(false);
+    // any touch of the room stops the slow camera move until the next room
+    const still = () => { touchedAt = performance.now(); drift.forEach(clearTimeout); drift = []; pv.autoRotate(0); };
+    $("pano").addEventListener("pointerdown", still); $("pano").addEventListener("wheel", still, { passive: true }); $("pano").addEventListener("keydown", still);
     pv.onFrame = () => {
       turnCone((pv.yaw * 180) / Math.PI);
       links.forEach((l) => {
@@ -462,13 +465,17 @@
       loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
       return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
     });
-    // arriving through a label, keep walking the same way; otherwise start on the view the room was drawn from
-    const yaw0 = from && V[from] ? bearing(V[from], v) - d : 0;
+    const yaw0 = 0; // every room opens on the view it was composed for, its best angle
     loadPano(`pano/${v.img}.webp`).then((img) => {
       if (order[si] !== n || cur.tour.views[n] !== v) return;
       pv.setImage(img, first ? 0 : 420);
       pv.lookAt(yaw0, 0);
-      if (!looked && !reduce) pv.autoRotate(0.05);
+      // after a moment the camera starts to turn slowly, easing in, until the visitor touches the room
+      drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
+      if (!reduce) {
+        const landed = performance.now();
+        [0.012, 0.025, 0.038, 0.05].forEach((sp, k) => drift.push(setTimeout(() => { if (touchedAt < landed && order[si] === n) pv.autoRotate(sp); }, 1400 + k * 350)));
+      }
     }).catch(() => {});
   }
 
