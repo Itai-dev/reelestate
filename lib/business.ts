@@ -4,7 +4,7 @@ export const BUSINESS = {
   brand: "Reel Estate",
   owner: "", // שם בעל העסק
   status: "עוסק פטור",
-  statusEn: "VAT-exempt business (Israel)",
+  statusEn: "VAT-exempt dealer (osek patur)",
   businessId: "", // מספר עוסק
   email: "", // כתובת לפניות ולביטולים
   phone: "",

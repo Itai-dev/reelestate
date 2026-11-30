@@ -582,7 +582,7 @@ export default function Studio() {
       const r = await writeScript({
         info: { name: info.name, location: info.location, price: info.price, cta: info.cta },
         brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
-        rooms: list.map((s) => (s.room === "other" ? "חלל" : ROOMS.find((x) => x.id === s.room)!.he)),
+        rooms: list.map((s) => (s.room === "other" ? t("חלל", "Space") : label(lang, ROOMS.find((x) => x.id === s.room)!))),
         style: settingsRef.current.textStyle ?? "bold",
       });
       setInfo((i) => ({ ...i, hook: r.hook || i.hook, cta: i.cta || r.cta }));
@@ -615,7 +615,7 @@ export default function Studio() {
         pace: settings.pace,
         labels: settings.labels,
         texts: { hook: info.hook, name: info.name, location: info.location, price: info.price, cta: info.cta, phone: info.phone, website: info.website },
-        shots: list.map((s, i) => ({ shot: i + 1, room: ROOMS.find((x) => x.id === s.room)?.he, caption: s.caption, hasVideo: s.status === "done" })),
+        shots: list.map((s, i) => ({ shot: i + 1, room: label(lang, ROOMS.find((x) => x.id === s.room) ?? ROOMS[ROOMS.length - 1]), caption: s.caption, hasVideo: s.status === "done" })),
       };
       const { actions, reply } = await understand(text, state);
       let clips = 0;

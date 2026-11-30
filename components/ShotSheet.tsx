@@ -156,7 +156,7 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
         <div className={`ed-status${shot.status === "error" ? " is-error" : ""}`} aria-live="polite">
           {busy && <span className="spinner" aria-hidden />}
           <span>
-            <b>{statusLine(shot, p.stale, p.live)}</b>
+            <b>{statusLine(shot, p.stale, p.live, t)}</b>
             {shot.status === "rendering" && <small>{t("לוקח בין דקה לחמש דקות, לפי האיכות.", "Takes one to five minutes, depending on quality.")}</small>}
             {shot.status === "error" && shot.error && <small>{shot.error}</small>}
             {p.stale && <small>{t("הווידאו נוצר לפני השינוי האחרון.", "The video was created before the latest change.")}</small>}
