@@ -371,6 +371,7 @@
   const pan = { x: 0, y: 0, tx: 0, ty: 0, rx: 0, ry: 0 };
   const roomSrc = (f, n) => `rooms/${f.tour.views[n].img}.webp`;
   const space = (n) => cur.spaces.find((s) => s.n === n);
+  const WALK = ["M11"];
 
   // 360° rooms: look around freely, and step to the next room through the labels in the picture
   let pv = null, links = [], looked = false;
@@ -514,6 +515,7 @@
     $("ask").href = `mailto:biuro@dw22.pl?subject=${encodeURIComponent(`Zapytanie o mieszkanie ${f.id} (DW22)`)}`;
     $("ask").onclick = () => tell("enquire", { id: f.id });
     $("roomPdf").href = f.pdf;
+    $("walk").hidden = !WALK.includes(f.id); $("walk").href = `walk.html?m=${f.id}`; // free walk through a 3D model, where one exists
     $("note").textContent = f.tour
       ? pv ? "Wizualizacja poglądowa · widok 360° · przeciągnij, aby się rozejrzeć"
       : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
