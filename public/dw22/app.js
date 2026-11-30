@@ -156,6 +156,7 @@
   const N = D.frames.length;
   const frameSrc = (i) => `frames/${String(i + 1).padStart(2, "0")}.webp`;
   const TOP = 0.15, MID = 0.8; // where the developer's 5:4 render sits inside a square frame
+  const BX = 851 / 1600, BY = 688 / 1600; // every frame is centred so the building sits on this point
   const imgs = [], ready = [];
   let fi = 0, sel = null, started = false;
   let pos = 0, aim = 0, praf = 0, moving = false, anim = null; // pos: where the turn is, in frames (fractional while moving)
@@ -179,11 +180,6 @@
     return { area, c };
   }
   const shapes = D.frames.map((fr) => Object.fromEntries(Object.entries(fr).map(([id, d]) => [id, shape(d)])));
-  const mid = D.frames.map((fr) => { // horizontal centre of the building in each frame, from its outlines
-    let lo = Infinity, hi = -Infinity;
-    for (const id in fr) { const p = points(fr[id]); for (let i = 0; i < p.length; i += 2) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } }
-    return lo < hi ? (lo + hi) / 2 : 1000;
-  });
   const bestFrame = (id) => {
     let b = -1, a = 0;
     shapes.forEach((s, i) => { if (s[id] && s[id].area > a) { a = s[id].area; b = i; } });
@@ -284,10 +280,11 @@
     // with extra scenery above and below. A wide screen is covered by the render itself; a tall phone by the whole
     // square, which shows the street and surroundings, unless the visitor zooms in.
     const tall = h > w;
-    const W = tall && !zoomed ? Math.max(w, h) : Math.max(w, h * 1.25);
+    // on a wide screen the frame is a little larger than the screen, so the building can sit dead centre
+    const W = tall && !zoomed ? Math.max(w, h) : Math.max(w * 1.14, h * 1.25);
     box.style.width = box.style.height = W + "px";
-    // put the building (about 47% down the render) in the middle of the screen, without uncovering an edge
-    box.style.marginTop = clamp(-(TOP + MID * 0.47) * W, h / 2 - W, -h / 2) + "px";
+    // put the building in the middle of the screen, without uncovering an edge
+    box.style.marginTop = clamp(-BY * W, h / 2 - W, -h / 2) + "px";
     $("zoomBtn").hidden = !tall;
     const dpr = Math.min(2, devicePixelRatio || 1);
     const cw = Math.round(W * dpr), ch = cw;
@@ -296,10 +293,8 @@
   }
   function follow() {
     const w = app.clientWidth, W = box.offsetWidth, spare = Math.max(0, (W - w) / 2);
-    // keep the building in the middle of the screen; once the turn stops, lean toward the chosen apartment
-    const s = !moving && sel && shapes[fi][sel];
-    const cx = s ? (s.c[0] + mid[fi]) / 2 : mid[fi];
-    const dx = clamp((0.5 - cx / 2000) * W, -spare, spare);
+    // the building always stays in the middle of the screen, whichever way it is turned
+    const dx = clamp((0.5 - BX) * W, -spare, spare);
     box.style.marginLeft = -W / 2 + dx + "px";
   }
 
