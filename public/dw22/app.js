@@ -429,7 +429,7 @@
     room.classList.add("has-pano");
     pv.wheelZoom = false; // the page around the frame keeps its scroll
     // as wide as the viewer goes: the most of the room at once, even if the edges curve
-    const lens = () => { pv.fov = (118 * Math.PI) / 180; pv.invalidate(); };
+    const lens = () => { pv.fov = (118 * Math.PI) / 180; pv.curve = 0.6; pv.invalidate(); };
     lens(); addEventListener("resize", lens);
     pv.onTouch = () => bigPlan(false);
     // any touch of the room stops the slow camera move until the next room
