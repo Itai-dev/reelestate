@@ -60,6 +60,14 @@ p, h1, ul { margin: 0; padding: 0; }
 .view.on { opacity: 1; }
 .view img { position: absolute; left: 50%; top: 50%; max-width: none; will-change: transform; }
 .room::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .42), transparent 22%, transparent 62%, rgba(0, 0, 0, .55)); }
+.pano { position: absolute; inset: 0; width: 100%; height: 100%; display: none; touch-action: none; outline: none; }
+.room.has-pano .pano { display: block; }
+.room.has-pano .view, .room.plan-only .pano, .room.plan-only .hots { display: none; }
+.hots { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.hot { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255, 255, 255, .7); background: rgba(20, 18, 12, .5); color: #fff; backdrop-filter: blur(8px); border-radius: 999px; padding: 8px 14px 8px 8px; font-weight: 600; font-size: 14px; white-space: nowrap; will-change: transform; }
+.hot i { width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 5px rgba(255, 255, 255, .28); animation: hot 2s ease-in-out infinite; }
+.hot:hover { background: var(--gold); border-color: var(--gold); }
+@keyframes hot { 50% { box-shadow: 0 0 0 9px rgba(255, 255, 255, .12); } }
 .room.plan-only { background: var(--paper); cursor: default; }
 .room.plan-only::after, .room.plan-only .view { display: none; }
 .planview { position: absolute; inset: 0; display: none; padding: 168px var(--pad) 130px; }

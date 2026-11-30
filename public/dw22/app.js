@@ -372,6 +372,52 @@
   const roomSrc = (f, n) => `rooms/${f.tour.views[n].img}.webp`;
   const space = (n) => cur.spaces.find((s) => s.n === n);
 
+  // 360° rooms: look around freely, and step to the next room through the labels in the picture
+  let pv = null, links = [], looked = false;
+  try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
+  const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
+  if (pv) {
+    room.classList.add("has-pano");
+    pv.wheelZoom = false; // the page around the frame keeps its scroll
+    pv.fov = (106 * Math.PI) / 180;
+    pv.onTouch = () => { looked = true; bigPlan(false); };
+    pv.onFrame = () => {
+      turnCone((pv.yaw * 180) / Math.PI);
+      links.forEach((l) => {
+        const q = pv.project(l.yaw, l.pitch);
+        l.el.style.visibility = q.visible ? "" : "hidden";
+        l.el.style.transform = `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px) translate(-50%, -50%)`;
+      });
+    };
+  }
+  // direction on the plan from one camera spot to another, clockwise from east
+  const bearing = (a, b) => Math.atan2((b.cam[1] - a.cam[1]) * cur.plan.h, (b.cam[0] - a.cam[0]) * cur.plan.w);
+  function showPano(n, first, from) {
+    const V = cur.tour.views, v = V[n], d = (v.dir * Math.PI) / 180;
+    const near = order.filter((m) => m !== n && V[m])
+      .map((m) => ({ m, dist: Math.hypot((V[m].cam[0] - v.cam[0]) * cur.plan.w, (V[m].cam[1] - v.cam[1]) * cur.plan.h), yaw: bearing(v, V[m]) - d }))
+      .sort((a, b) => a.dist - b.dist).slice(0, 3);
+    const hots = $("hots"); hots.innerHTML = "";
+    links = near.map((x, k) => {
+      const el = document.createElement("button");
+      el.type = "button"; el.className = "hot"; el.innerHTML = `<i></i>${space(x.m).name}`;
+      el.onclick = () => goSpace(order.indexOf(x.m), false, n);
+      hots.appendChild(el);
+      // labels in nearly the same direction sit one above the other
+      const clash = near.slice(0, k).filter((y) => Math.abs(Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw))) < 0.5).length;
+      loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
+      return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
+    });
+    // arriving through a label, keep walking the same way; otherwise start on the view the room was drawn from
+    const yaw0 = from && V[from] ? bearing(V[from], v) - d : 0;
+    loadPano(`pano/${v.img}.webp`).then((img) => {
+      if (order[si] !== n || cur.tour.views[n] !== v) return;
+      pv.setImage(img, first ? 0 : 420);
+      pv.lookAt(yaw0, 0);
+      if (!looked && !reduce) pv.autoRotate(0.05);
+    }).catch(() => {});
+  }
+
   function enter() {
     const f = byId[sel]; if (!f) return;
     const s = shapes[fi][sel];
@@ -430,7 +476,7 @@
     img.style.marginLeft = (-img.naturalWidth * s) / 2 + "px"; img.style.marginTop = (-img.naturalHeight * s) / 2 + "px";
     pan.rx = Math.max(0, (img.naturalWidth * s - w) / 2); pan.ry = Math.max(0, (img.naturalHeight * s - h) / 2);
   }
-  function goSpace(i, first) {
+  function goSpace(i, first, from) {
     si = ((i % order.length) + order.length) % order.length;
     const n = order[si], s = space(n);
     $("spaceLine").innerHTML = `${s.name}<small>${num(s.area)} m²</small>`;
@@ -439,7 +485,8 @@
       else b.removeAttribute("aria-current");
     });
     drawPlans();
-    if (!cur.tour) return;
+    if (!cur.tour) { links = []; $("hots").innerHTML = ""; return; }
+    if (pv) { showPano(n, first, from); return; }
     const next = views[(vi = 1 - vi)], img = next.firstElementChild;
     const show = () => {
       if (order[si] !== n) return;
@@ -468,7 +515,8 @@
     $("ask").onclick = () => tell("enquire", { id: f.id });
     $("roomPdf").href = f.pdf;
     $("note").textContent = f.tour
-      ? `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
+      ? pv ? "Wizualizacja poglądowa · widok 360° · przeciągnij, aby się rozejrzeć"
+      : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
       : "Wizualizacje wnętrz tego mieszkania są w przygotowaniu. Na planie zaznaczono pomieszczenia.";
     bigPlan(false);
     goSpace(0, true);
@@ -500,13 +548,13 @@
   // look around: drag on touch, follow the pointer on desktop, drift when idle
   let rdrag = null;
   room.addEventListener("pointerdown", (e) => {
-    if (!cur || !cur.tour || e.button) return;
+    if (pv || !cur || !cur.tour || e.button) return;
     bigPlan(false);
     rdrag = { x: e.clientX, y: e.clientY, px: pan.tx, py: pan.ty };
     room.setPointerCapture(e.pointerId); room.classList.add("dragging");
   });
   room.addEventListener("pointermove", (e) => {
-    if (!cur || !cur.tour) return;
+    if (pv || !cur || !cur.tour) return;
     lastTouch = performance.now();
     if (rdrag) {
       pan.tx = clamp(rdrag.px + (e.clientX - rdrag.x), -pan.rx, pan.rx);
@@ -521,7 +569,7 @@
   room.addEventListener("pointerup", endR); room.addEventListener("pointercancel", endR);
 
   function loop(now) {
-    if (stage === "room" && cur && cur.tour) {
+    if (!pv && stage === "room" && cur && cur.tour) {
       if (!rdrag && !reduce && now - lastTouch > 3500) pan.tx = Math.sin((now - lastTouch - 3500) / 5200) * pan.rx * 0.6;
       pan.x += (pan.tx - pan.x) * 0.07; pan.y += (pan.ty - pan.y) * 0.07;
       const img = views[vi].firstElementChild;
@@ -541,7 +589,7 @@
   };
   addEventListener("resize", () => {
     layoutMap(); layoutBld();
-    if (cur && cur.tour) fit(views[vi].firstElementChild);
+    if (!pv && cur && cur.tour) fit(views[vi].firstElementChild);
   });
   layoutMap(); layoutBld(); count(); setStage("map");
   preload(0); preload(5);
