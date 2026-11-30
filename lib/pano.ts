@@ -65,7 +65,6 @@ export class PanoView {
   onFrame?: () => void; // after every drawn frame: reposition labels here
   onTouch?: () => void; // the first time the visitor moves the view
   wheelZoom = true;
-  turn: 0 | 90 = 0; // the page is shown turned a quarter clockwise (a phone held sideways): drags are turned back
 
   private gl: WebGLRenderingContext | null = null;
   private program: WebGLProgram | null = null;
@@ -322,8 +321,7 @@ export class PanoView {
   };
 
   private resize = () => {
-    // the layout size, not the on-screen box, which a turned page swaps
-    const rect = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+    const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.w = rect.width;
@@ -363,9 +361,8 @@ export class PanoView {
     on<PointerEvent>("pointermove", (e) => {
       const p = this.pointers.get(e.pointerId);
       if (!p) return;
-      let dx = e.clientX - p.x;
-      let dy = e.clientY - p.y;
-      if (this.turn === 90) [dx, dy] = [dy, -dx];
+      const dx = e.clientX - p.x;
+      const dy = e.clientY - p.y;
       p.x = e.clientX;
       p.y = e.clientY;
       if (this.pointers.size >= 2) {
