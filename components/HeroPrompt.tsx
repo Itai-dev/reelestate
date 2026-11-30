@@ -3,13 +3,16 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { setHandoff } from "@/lib/handoff";
+import type { T } from "@/lib/i18n";
 import { IconPlus } from "./Icons";
+import { useT } from "./Lang";
 
-const IDEAS = ["דירת 4 חדרים עם נוף לים", "פנטהאוז עם מרפסת גג", "וילה עם בריכה וגינה"];
+const ideas = (t: T) => [t("דירת 4 חדרים עם נוף לים", "3-bedroom apartment with a sea view"), t("פנטהאוז עם מרפסת גג", "Penthouse with a roof terrace"), t("וילה עם בריכה וגינה", "Villa with a pool and garden")];
 
 // The landing's first action: describe the property or attach photos, renders or a plan.
 export default function HeroPrompt() {
   const router = useRouter();
+  const t = useT();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [drag, setDrag] = useState(false);
@@ -51,7 +54,7 @@ export default function HeroPrompt() {
         }}
       >
         <label htmlFor="hp-text" className="sr-only">
-          מה הנכס?
+          {t("מה הנכס?", "What's the property?")}
         </label>
         <textarea
           id="hp-text"
@@ -65,7 +68,7 @@ export default function HeroPrompt() {
               go();
             }
           }}
-          placeholder="תארו את הנכס או צרפו תמונות"
+          placeholder={t("תארו את הנכס או צרפו תמונות", "Describe the property or attach photos")}
         />
         {files.length > 0 && (
           <div className="hp-files">
@@ -73,7 +76,7 @@ export default function HeroPrompt() {
               <span key={i} className="hp-file">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={URL.createObjectURL(f)} alt="" />
-                <button type="button" aria-label={`הסרת ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
+                <button type="button" aria-label={t(`הסרת ${f.name}`, `Remove ${f.name}`)} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
                   ×
                 </button>
               </span>
@@ -83,10 +86,10 @@ export default function HeroPrompt() {
         <div className="hp-bar">
           <button type="button" className="hp-attach" onClick={() => input.current?.click()}>
             <IconPlus />
-            צירוף תמונות
+            {t("צירוף תמונות", "Attach photos")}
           </button>
           <input ref={input} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(e) => add(e.target.files)} />
-          <button type="submit" className="hp-send" aria-label="יוצרים סרטון" data-ready={text.trim() !== "" || files.length > 0}>
+          <button type="submit" className="hp-send" aria-label={t("יוצרים סרטון", "Create the video")} data-ready={text.trim() !== "" || files.length > 0}>
             <svg viewBox="0 0 24 24" aria-hidden>
               <path d="M12 19V5M6 11l6-6 6 6" />
             </svg>
@@ -94,16 +97,16 @@ export default function HeroPrompt() {
         </div>
       </form>
       <div className="hp-ideas">
-        {IDEAS.map((t) => (
+        {ideas(t).map((idea) => (
           <button
-            key={t}
+            key={idea}
             type="button"
             onClick={() => {
-              setText(t);
+              setText(idea);
               area.current?.focus();
             }}
           >
-            {t}
+            {idea}
           </button>
         ))}
       </div>

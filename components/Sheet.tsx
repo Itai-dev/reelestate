@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useT } from "@/components/Lang";
 
 type Props = {
   open: boolean;
@@ -16,6 +17,7 @@ type Props = {
 // a spring curve, follows the finger when dragged by its handle, and closes when
 // dragged down far or fast enough.
 export default function Sheet({ open, onClose, title, children, footer, wide }: Props) {
+  const t = useT();
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -84,7 +86,7 @@ export default function Sheet({ open, onClose, title, children, footer, wide }: 
       >
         <header className="sh-head" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <span className="sh-grip" aria-hidden />
-          <button type="button" className="sh-close" onClick={onClose} aria-label="סגירה" onPointerDown={(e) => e.stopPropagation()}>
+          <button type="button" className="sh-close" onClick={onClose} aria-label={t("סגירה", "Close")} onPointerDown={(e) => e.stopPropagation()}>
             <svg viewBox="0 0 24 24" aria-hidden>
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>

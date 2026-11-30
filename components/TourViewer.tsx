@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { PanoView, loadPano } from "@/lib/pano";
 import { TOUR_LIGHT_ORDER, TOUR_LIGHTS, type TourLight, type TourLink, type ViewEntry, type ViewSpace } from "@/lib/tour";
+import { useLang, useT } from "@/components/Lang";
+import { label } from "@/lib/i18n";
 
 type Props = {
   spaces: ViewSpace[];
@@ -25,6 +27,8 @@ const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefe
 // camera approach, then a 360° view of each space with labels to the next one
 // and a lighting preview. Used as the studio preview and as the public page.
 export default function TourViewer({ spaces, entry, title, editable, onLinks, onStart, wheel = true, children }: Props) {
+  const t = useT();
+  const lang = useLang();
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<PanoView | null>(null);
@@ -62,7 +66,7 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
     try {
       v = new PanoView(canvas.current);
     } catch {
-      setError("הדפדפן הזה לא מציג מבט 360°. נסו דפדפן עדכני.");
+      setError(t("הדפדפן הזה לא מציג מבט 360°. נסו דפדפן עדכני.", "This browser can't show a 360° view. Try an up-to-date browser."));
       return;
     }
     v.wheelZoom = wheel;
@@ -122,7 +126,7 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
           if (u && u !== url) loadPano(u).catch(() => {});
         }
       })
-      .catch(() => alive && setError("התמונה לא נטענה."))
+      .catch(() => alive && setError(t("התמונה לא נטענה.", "The image didn't load.")))
       .finally(() => {
         clearTimeout(slow);
         if (alive) setLoading(false);
@@ -216,7 +220,7 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
         className={`tv-canvas${veil ? " is-veiled" : ""}`}
         tabIndex={0}
         role="img"
-        aria-label={`מבט 360° על ${space.title}. גוררים, או משתמשים במקשי החיצים, כדי להסתכל מסביב.`}
+        aria-label={t(`מבט 360° על ${space.title}. גוררים, או משתמשים במקשי החיצים, כדי להסתכל מסביב.`, `360° view of ${space.title}. Drag, or use the arrow keys, to look around.`)}
       />
 
       <div className={`tv-labels${veil || !inside ? " is-off" : ""}`}>
@@ -249,7 +253,7 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
       </div>
 
       {loading && inside && (
-        <span className="tv-load" role="status" aria-label="טוען">
+        <span className="tv-load" role="status" aria-label={t("טוען", "Loading")}>
           <span className="spinner" />
         </span>
       )}
@@ -258,12 +262,12 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
           <p>{error}</p>
           {view.current && (
             <button type="button" className="tv-pill" onClick={() => setRetry((n) => n + 1)}>
-              ניסיון נוסף
+              {t("ניסיון נוסף", "Try again")}
             </button>
           )}
         </div>
       )}
-      {inside && hint && !veil && !error && <p className="tv-hint">גוררים כדי להסתכל מסביב</p>}
+      {inside && hint && !veil && !error && <p className="tv-hint">{t("גוררים כדי להסתכל מסביב", "Drag to look around")}</p>}
 
       <header className="tv-top">
         <p className="tv-title">
@@ -273,16 +277,16 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
         <span className="tv-actions">
           {editable && inside && (
             <button type="button" className="tv-pill" onClick={() => view.current && onStart?.(space.id, view.current.yaw)}>
-              זה המבט הראשון
+              {t("זה המבט הראשון", "Set as first view")}
             </button>
           )}
           {entry && inside && (
             <button type="button" className="tv-pill" onClick={back}>
-              חזרה לבניין
+              {t("חזרה לבניין", "Back to the building")}
             </button>
           )}
           {canFull && (
-            <button type="button" className="tv-pill tv-icon" onClick={toggleFull} aria-label={full ? "יציאה ממסך מלא" : "מסך מלא"}>
+            <button type="button" className="tv-pill tv-icon" onClick={toggleFull} aria-label={full ? t("יציאה ממסך מלא", "Exit full screen") : t("מסך מלא", "Full screen")}>
               <svg viewBox="0 0 24 24" aria-hidden>
                 {full ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
               </svg>
@@ -295,7 +299,7 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
         <footer className="tv-bottom">
           {lights.length > 1 && (
             <div className="tv-light">
-              <label htmlFor={lightId}>תצוגת תאורה</label>
+              <label htmlFor={lightId}>{t("תצוגת תאורה", "Lighting preview")}</label>
               <input
                 id={lightId}
                 type="range"
@@ -303,20 +307,20 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
                 max={lights.length - 1}
                 step={1}
                 value={idx}
-                aria-valuetext={TOUR_LIGHTS[lit].he}
+                aria-valuetext={label(lang, TOUR_LIGHTS[lit])}
                 onChange={(e) => setLight(lights[Number(e.target.value)])}
               />
               <span className="tv-light-names">
                 {lights.map((l) => (
                   <button key={l} type="button" aria-pressed={l === lit} onClick={() => setLight(l)}>
-                    {TOUR_LIGHTS[l].he}
+                    {label(lang, TOUR_LIGHTS[l])}
                   </button>
                 ))}
               </span>
             </div>
           )}
           {spaces.length > 1 && (
-            <nav className="tv-spaces" aria-label="חללים">
+            <nav className="tv-spaces" aria-label={t("חללים", "Spaces")}>
               {spaces.map((s) => (
                 <button key={s.id} type="button" aria-current={s.id === space.id ? "true" : undefined} onClick={() => go(s.id)}>
                   {s.title}
@@ -324,7 +328,7 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
               ))}
             </nav>
           )}
-          <p className="tv-note">הדמיה להמחשה בלבד</p>
+          <p className="tv-note">{t("הדמיה להמחשה בלבד", "Render for illustration only")}</p>
         </footer>
       )}
 
@@ -348,14 +352,14 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
             {stage === "overview" && (
               <button type="button" className="tv-marker" style={{ left: `${entry.x * 100}%`, top: `${entry.y * 100}%` }} onClick={fly} tabIndex={inside ? -1 : 0}>
                 <i aria-hidden />
-                <span>כניסה לדירה</span>
+                <span>{t("כניסה לדירה", "Enter the apartment")}</span>
               </button>
             )}
           </div>
-          {stage === "overview" && <p className="tv-hint">לוחצים על הדירה כדי להיכנס</p>}
+          {stage === "overview" && <p className="tv-hint">{t("לוחצים על הדירה כדי להיכנס", "Click the apartment to enter")}</p>}
           {stage === "flying" && (
             <button type="button" className="tv-pill tv-skip" onClick={enter}>
-              דילוג
+              {t("דילוג", "Skip")}
             </button>
           )}
         </div>

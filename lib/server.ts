@@ -1,4 +1,5 @@
 import { createFalClient } from "@fal-ai/client";
+import { makeT, type T } from "./i18n";
 import { EDITS, MODELS, NEGATIVE_PROMPT, RENDERS, TOUR_IMAGES, type EditKey, type ModelKey, type RenderKey, type TourKey } from "./presets";
 
 export type Mode = "live" | "demo" | "mock";
@@ -17,11 +18,11 @@ export function fal() {
 }
 
 // Optional shared password so a deployed app can't spend your credits for strangers.
-export function guard(req: Request): Response | null {
+export function guard(req: Request, t: T = makeT("he")): Response | null {
   const pw = process.env.APP_PASSWORD;
   if (!pw) return null;
   if (req.headers.get("x-app-password") === pw) return null;
-  return Response.json({ error: "צריך סיסמת גישה נכונה" }, { status: 401 });
+  return Response.json({ error: t("צריך סיסמת גישה נכונה", "The correct access password is required") }, { status: 401 });
 }
 
 export function isModelKey(v: unknown): v is ModelKey {
@@ -81,12 +82,12 @@ export function modelInput(key: ModelKey, imageUrl: string, prompt: string, endI
   };
 }
 
-export function errorMessage(e: unknown): string {
+export function errorMessage(e: unknown, t: T = makeT("he")): string {
   const anyE = e as { body?: { detail?: unknown }; message?: string; status?: number };
   const detail = anyE?.body?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg);
-  if (anyE?.status === 401 || anyE?.status === 403) return "מפתח fal.ai לא תקין";
-  if (anyE?.status === 402 || anyE?.status === 429) return "אין מספיק קרדיט בחשבון fal.ai או שהגעתם למגבלה";
-  return anyE?.message || "שגיאה לא ידועה";
+  if (anyE?.status === 401 || anyE?.status === 403) return t("מפתח fal.ai לא תקין", "The fal.ai key is invalid");
+  if (anyE?.status === 402 || anyE?.status === 429) return t("אין מספיק קרדיט בחשבון fal.ai או שהגעתם למגבלה", "Not enough credit in the fal.ai account, or you've hit a limit");
+  return anyE?.message || t("שגיאה לא ידועה", "Unknown error");
 }

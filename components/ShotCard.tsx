@@ -2,7 +2,9 @@
 
 import { ASPECTS, LIGHTS, MOTIONS, roomById, type Aspect } from "@/lib/presets";
 import { coverRect } from "@/lib/image";
+import { label, type T } from "@/lib/i18n";
 import { IconAlert, IconCheck } from "./Icons";
+import { useLang, useT } from "./Lang";
 import type { Shot } from "./types";
 
 type Props = {
@@ -25,48 +27,50 @@ export function objectPosition(shot: Shot, aspect: Aspect) {
   return `${px.toFixed(1)}% ${py.toFixed(1)}%`;
 }
 
-export function statusLine(shot: Shot, stale: boolean, live: boolean) {
+export function statusLine(shot: Shot, stale: boolean, live: boolean, t: T = (he) => he) {
   switch (shot.status) {
     case "preparing":
-      return "מעלה את התמונה";
+      return t("מעלה את התמונה", "Uploading the photo");
     case "queued":
-      return shot.position ? `בתור, מקום ${shot.position}` : "בתור ליצירה";
+      return shot.position ? t(`בתור, מקום ${shot.position}`, `In the queue, position ${shot.position}`) : t("בתור ליצירה", "In the queue");
     case "rendering":
-      return "יוצר וידאו";
+      return t("יוצר וידאו", "Creating the video");
     case "error":
-      return "היצירה נכשלה";
+      return t("היצירה נכשלה", "Generation failed");
     case "done":
-      return stale ? "ההגדרות השתנו מאז" : "וידאו מוכן";
+      return stale ? t("ההגדרות השתנו מאז", "Settings changed since") : t("וידאו מוכן", "Video ready");
     default:
-      return live ? "עוד אין וידאו" : "תצוגה מקדימה";
+      return live ? t("עוד אין וידאו", "No video yet") : t("תצוגה מקדימה", "Preview");
   }
 }
 
 export default function ShotCard({ shot, index, aspect, img, vid, stale, onOpen }: Props) {
+  const t = useT();
+  const lang = useLang();
   const busy = shot.status === "preparing" || shot.status === "queued" || shot.status === "rendering";
   const room = roomById(shot.room);
   const src = vid ?? shot.videoUrl;
   return (
-    <button type="button" className="card" onClick={onOpen} aria-label={`צילום ${index + 1}: ${room.he}. לעריכה`}>
+    <button type="button" className="card" onClick={onOpen} aria-label={t(`צילום ${index + 1}: ${room.he}. לעריכה`, `Shot ${index + 1}: ${room.eng}. Edit`)}>
       <span className="card-media" style={{ aspectRatio: `${ASPECTS[aspect].w} / ${ASPECTS[aspect].h}` }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={img} alt="" draggable={false} style={{ objectPosition: objectPosition(shot, aspect) }} />
         {src && shot.status === "done" && <video src={src} muted loop autoPlay playsInline className="card-video" />}
-        {shot.render && <span className="card-render">הדמיה</span>}
+        {shot.render && <span className="card-render">{t("הדמיה", "Render")}</span>}
         <span className="card-num" aria-hidden>
           {index + 1}
         </span>
         {(busy || shot.status === "done" || shot.status === "error") && (
           <span className={`card-badge${shot.status === "error" ? " is-error" : ""}${stale ? " is-stale" : ""}`}>
             {busy ? <span className="spinner" aria-hidden /> : shot.status === "error" || stale ? <IconAlert /> : <IconCheck />}
-            {busy ? (shot.status === "queued" ? "בתור" : "יוצר") : shot.status === "error" ? "נכשל" : stale ? "לא מעודכן" : "וידאו"}
+            {busy ? (shot.status === "queued" ? t("בתור", "Queued") : t("יוצר", "Creating")) : shot.status === "error" ? t("נכשל", "Failed") : stale ? t("לא מעודכן", "Outdated") : t("וידאו", "Video")}
           </span>
         )}
       </span>
       <span className="card-text">
-        <b>{room.id === "other" ? "חלל" : room.he}</b>
+        <b>{room.id === "other" ? t("חלל", "Space") : label(lang, room)}</b>
         <span>
-          {MOTIONS[shot.motion].he}, {LIGHTS[shot.light].he}
+          {label(lang, MOTIONS[shot.motion])}, {label(lang, LIGHTS[shot.light])}
         </span>
       </span>
     </button>

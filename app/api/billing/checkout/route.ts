@@ -2,28 +2,30 @@ import { currentUser, ensureProfile, supabaseAdmin } from "@/lib/supabase";
 import { createPaymentProcess, compactId, growConfigured } from "@/lib/grow";
 import { product } from "@/lib/plans";
 import { siteOrigin } from "@/lib/access";
+import { getT } from "@/lib/i18n-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Starts a Grow payment page for a plan or a credit pack and returns its URL.
 export async function POST(req: Request) {
+  const t = await getT();
   const user = await currentUser();
-  if (!user) return Response.json({ error: "צריך להתחבר" }, { status: 401 });
-  if (!growConfigured()) return Response.json({ error: "הסליקה עוד לא מחוברת. נסו שוב בקרוב." }, { status: 503 });
+  if (!user) return Response.json({ error: t("צריך להתחבר", "Please sign in") }, { status: 401 });
+  if (!growConfigured()) return Response.json({ error: t("הסליקה עוד לא מחוברת. נסו שוב בקרוב.", "Payments aren't connected yet. Try again soon.") }, { status: 503 });
 
   const body = (await req.json().catch(() => null)) as { product?: string; fullName?: string; phone?: string } | null;
   const item = product(body?.product ?? "");
-  if (!item) return Response.json({ error: "מוצר לא קיים" }, { status: 400 });
+  if (!item) return Response.json({ error: t("מוצר לא קיים", "No such product") }, { status: 400 });
 
   const fullName = (body?.fullName ?? "").trim().replace(/\s+/g, " ");
   const phone = (body?.phone ?? "").replace(/\D/g, "");
-  if (fullName.split(" ").length < 2) return Response.json({ error: "צריך שם פרטי ושם משפחה" }, { status: 400 });
-  if (!/^05\d{8}$/.test(phone)) return Response.json({ error: "צריך מספר נייד ישראלי, למשל 0501234567" }, { status: 400 });
+  if (fullName.split(" ").length < 2) return Response.json({ error: t("צריך שם פרטי ושם משפחה", "Enter a first and last name") }, { status: 400 });
+  if (!/^05\d{8}$/.test(phone)) return Response.json({ error: t("צריך מספר נייד ישראלי, למשל 0501234567", "Enter an Israeli mobile number, e.g. 0501234567") }, { status: 400 });
 
   const profile = await ensureProfile(user);
   if (item.kind === "subscription" && profile.plan === item.id && profile.sub_status === "active") {
-    return Response.json({ error: "זה כבר המסלול שלך" }, { status: 409 });
+    return Response.json({ error: t("זה כבר המסלול שלך", "You're already on this plan") }, { status: 409 });
   }
 
   const db = supabaseAdmin();
@@ -34,7 +36,7 @@ export async function POST(req: Request) {
     .insert({ user_id: user.id, kind: item.kind, product: item.id, amount: item.price, credits: item.credits } as never)
     .select("id")
     .single();
-  if (error || !payment) return Response.json({ error: "לא הצלחנו לפתוח הזמנה" }, { status: 500 });
+  if (error || !payment) return Response.json({ error: t("לא הצלחנו לפתוח הזמנה", "We couldn't open the order") }, { status: 500 });
   const paymentId = (payment as { id: string }).id;
 
   const origin = siteOrigin(req);
@@ -51,11 +53,11 @@ export async function POST(req: Request) {
       successUrl: `${origin}/billing/success?p=${compactId(paymentId)}`,
       cancelUrl: `${origin}/pricing`,
       notifyUrl: `${origin}/api/billing/notify?k=${secret}`,
-    });
+    }, t);
     await db.from("re_payments").update({ process_id: page.processId, process_token: page.processToken } as never).eq("id", paymentId);
     return Response.json({ url: page.url });
   } catch (e) {
     await db.from("re_payments").update({ status: "failed", raw: { error: String(e) } } as never).eq("id", paymentId);
-    return Response.json({ error: e instanceof Error ? e.message : "שגיאה בחברת הסליקה" }, { status: 502 });
+    return Response.json({ error: e instanceof Error ? e.message : t("שגיאה בחברת הסליקה", "Payment provider error") }, { status: 502 });
   }
 }

@@ -28,9 +28,8 @@
 
   <!-- 2. budynek -->
   <section class="layer bld" id="bld" aria-label="Budynek">
-    <img class="bld-bg" id="bldBg" alt="" draggable="false">
     <div class="bld-box" id="bldBox">
-      <img id="frame" alt="Budynek DW22" draggable="false">
+      <canvas id="frame" role="img" aria-label="Budynek DW22"></canvas>
       <svg id="ov" viewBox="0 0 2000 1600" preserveAspectRatio="none"></svg>
     </div>
   </section>
@@ -39,6 +38,8 @@
   <section class="layer room" id="room" aria-label="Mieszkanie">
     <div class="view" id="viewA"><img alt="" draggable="false"></div>
     <div class="view" id="viewB"><img alt="" draggable="false"></div>
+    <canvas class="pano" id="pano" tabindex="0" aria-label="Widok 360°"></canvas>
+    <div class="hots" id="hots"></div>
     <div class="planview" id="planview">
       <div class="planview-plan" id="bigPlan"></div>
     </div>
@@ -82,6 +83,7 @@
     <span>Przeciągnij, aby obrócić</span>
     <button type="button" id="turnR" aria-label="Obróć w prawo">›</button>
   </div>
+  <p class="coach" id="coach" hidden>Przeciągnij, aby obrócić budynek · dotknij mieszkania, aby je wybrać</p>
   <aside class="card" id="card" hidden>
     <button type="button" class="x" id="cardX" aria-label="Zamknij">×</button>
     <div class="card-plan" id="cardPlan"></div>
@@ -101,6 +103,9 @@
     <p class="roomhead-apt" id="aptLine"></p>
     <p class="roomhead-space" id="spaceLine"></p>
   </div>
+  <div class="shade" id="shade" hidden></div>
+  <button type="button" class="step-btn prev" id="prevSpace" aria-label="Poprzednie pomieszczenie">‹</button>
+  <button type="button" class="step-btn next" id="nextSpace" aria-label="Następne pomieszczenie">›</button>
   <aside class="mini" id="mini">
     <div class="mini-plan" id="miniPlan"></div>
     <button type="button" class="mini-zoom" id="miniZoom" aria-label="Powiększ plan">⤢</button>
@@ -108,12 +113,14 @@
   <div class="spaces" id="spaces"></div>
   <div class="roomcta" id="roomcta">
     <a class="btn primary" id="ask">Zapytaj o to mieszkanie</a>
+    <a class="btn ghost light" id="walk" hidden>Spacer 3D</a>
     <a class="btn ghost light" id="roomPdf" target="_blank" rel="noopener">Karta PDF</a>
   </div>
   <p class="note" id="note"></p>
 </div>
 
 <script src="data.js"></script>
+<script src="pano.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

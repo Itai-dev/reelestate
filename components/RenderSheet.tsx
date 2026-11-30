@@ -6,6 +6,7 @@ import Thinking from "./Thinking";
 import { normalize } from "@/lib/image";
 import { checkGeneration, fetchVideo, readPlan, startRender, uploadImage, type PlanSpace } from "@/lib/api";
 import type { RoomId } from "@/lib/presets";
+import { useT } from "@/components/Lang";
 
 type Props = {
   open: boolean;
@@ -22,6 +23,7 @@ const toRenderAspect: Record<string, string> = { "9:16": "9:16", "4:5": "3:4", "
 
 // "I don't have photos yet": plan + references + a sentence become a set of renders.
 export default function RenderSheet(p: Props) {
+  const t = useT();
   const [plan, setPlan] = useState<File | null>(null);
   const [refs, setRefs] = useState<File[]>([]);
   const [brief, setBrief] = useState("");
@@ -49,7 +51,7 @@ export default function RenderSheet(p: Props) {
       setSpaces(r.spaces.map((s) => ({ ...s, on: true })));
       setPhase("choose");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "משהו נכשל");
+      setError(e instanceof Error ? e.message : t("משהו נכשל", "Something went wrong"));
       setPhase("input");
     }
   };
@@ -86,7 +88,7 @@ export default function RenderSheet(p: Props) {
             await p.onAdd(new File([blob], `${s.room}.jpg`, { type: blob.type || "image/jpeg" }), s.room as RoomId);
             return;
           }
-          throw new Error("לקח יותר מדי זמן");
+          throw new Error(t("לקח יותר מדי זמן", "It took too long"));
         } catch {
           patch(i, { state: "error" });
         }
@@ -99,36 +101,36 @@ export default function RenderSheet(p: Props) {
   const total = spaces.filter((s) => s.on).length;
 
   return (
-    <Sheet open={p.open} onClose={p.onClose} title="יצירת הדמיות">
+    <Sheet open={p.open} onClose={p.onClose} title={t("יצירת הדמיות", "Create renders")}>
       {phase === "input" && (
         <div className="rs">
-          <p className="fine">אין עדיין תמונות? מעלים תוכנית ורפרנסים, ונוצרות הדמיות לכל חלל באותו סגנון.</p>
+          <p className="fine">{t("אין עדיין תמונות? מעלים תוכנית ורפרנסים, ונוצרות הדמיות לכל חלל באותו סגנון.", "No photos yet? Upload a floor plan and references, and we'll create renders of every space in one consistent style.")}</p>
           <div className="field">
-            <span>תוכנית הדירה או הקומה</span>
+            <span>{t("תוכנית הדירה או הקומה", "Apartment or floor plan")}</span>
             <label className="file">
               <input type="file" accept="image/*" hidden onChange={(e) => setPlan(e.target.files?.[0] ?? null)} />
-              {plan ? plan.name : "העלאת תוכנית (תמונה או צילום מסך)"}
+              {plan ? plan.name : t("העלאת תוכנית (תמונה או צילום מסך)", "Upload a plan (image or screenshot)")}
             </label>
           </div>
           <div className="field">
-            <span>רפרנסים: סגנון, חומרים, הדמיות קיימות</span>
+            <span>{t("רפרנסים: סגנון, חומרים, הדמיות קיימות", "References: style, materials, existing renders")}</span>
             <label className="file">
               <input type="file" accept="image/*" multiple hidden onChange={(e) => setRefs(Array.from(e.target.files ?? []).slice(0, 5))} />
-              {refs.length ? `${refs.length} תמונות` : "העלאת עד 5 תמונות"}
+              {refs.length ? t(`${refs.length} תמונות`, `${refs.length} ${refs.length === 1 ? "image" : "images"}`) : t("העלאת עד 5 תמונות", "Upload up to 5 images")}
             </label>
           </div>
           <label className="field">
-            <span>כמה מילים על הנכס</span>
-            <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="למשל: דירת 4 חדרים בקומה 12, סגנון ים-תיכוני, פרקט אלון, מטבח עם אי, נוף לים" />
+            <span>{t("כמה מילים על הנכס", "A few words about the property")}</span>
+            <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={t("למשל: דירת 4 חדרים בקומה 12, סגנון ים-תיכוני, פרקט אלון, מטבח עם אי, נוף לים", "e.g. 4-room apartment on the 12th floor, Mediterranean style, oak parquet, kitchen with an island, sea view")} />
           </label>
           {error && <p className="error-inline">{error}</p>}
           <button type="button" className="btn btn-primary" onClick={read} disabled={!plan && !refs.length && !brief.trim()}>
-            המשך: הצעת חללים
+            {t("המשך: הצעת חללים", "Next: suggest spaces")}
           </button>
         </div>
       )}
 
-      {phase === "reading" && <Thinking lines={["מעלה את הקבצים", "קורא את התוכנית", "מזהה חללים, חלונות ופתחים", "מסכם את הסגנון מהרפרנסים"]} />}
+      {phase === "reading" && <Thinking lines={[t("מעלה את הקבצים", "Uploading the files"), t("קורא את התוכנית", "Reading the plan"), t("מזהה חללים, חלונות ופתחים", "Identifying spaces, windows and openings"), t("מסכם את הסגנון מהרפרנסים", "Summarizing the style from the references")]} />}
 
       {phase === "choose" && (
         <div className="rs">
@@ -146,9 +148,9 @@ export default function RenderSheet(p: Props) {
               </li>
             ))}
           </ul>
-          <p className="fine">{p.costLine.replace("{n}", String(total))}. ההדמיות מסומנות בסרטון "הדמיה להמחשה בלבד".</p>
+          <p className="fine">{p.costLine.replace("{n}", String(total))}{t(`. ההדמיות מסומנות בסרטון "הדמיה להמחשה בלבד".`, ". Renders are marked “Render for illustration only” in the video.")}</p>
           <button type="button" className="btn btn-primary" onClick={render} disabled={!total}>
-            יצירת {total} הדמיות
+            {t(`יצירת ${total} הדמיות`, `Create ${total} ${total === 1 ? "render" : "renders"}`)}
           </button>
         </div>
       )}
@@ -156,10 +158,10 @@ export default function RenderSheet(p: Props) {
       {phase === "rendering" && (
         <div className="rs">
           {working > 0 ? (
-            <Thinking lines={["יוצר הדמיות", "שומר על אותו סגנון בכל החדרים", "מסדר אור וחומרים"]} progress={(doneCount + 0.2) / Math.max(1, total)} />
+            <Thinking lines={[t("יוצר הדמיות", "Creating renders"), t("שומר על אותו סגנון בכל החדרים", "Keeping the same style in every room"), t("מסדר אור וחומרים", "Refining light and materials")]} progress={(doneCount + 0.2) / Math.max(1, total)} />
           ) : (
             <p>
-              <b>{doneCount} הדמיות נוספו לפרויקט.</b>
+              <b>{t(`${doneCount} הדמיות נוספו לפרויקט.`, `${doneCount} ${doneCount === 1 ? "render" : "renders"} added to the project.`)}</b>
             </p>
           )}
           <div className="rs-grid">
@@ -171,7 +173,7 @@ export default function RenderSheet(p: Props) {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={s.preview} alt="" />
                   ) : (
-                    <span className="rs-wait">{s.state === "error" ? "נכשל" : <span className="spinner" />}</span>
+                    <span className="rs-wait">{s.state === "error" ? t("נכשל", "Failed") : <span className="spinner" />}</span>
                   )}
                   <figcaption>{s.title}</figcaption>
                 </figure>
@@ -179,7 +181,7 @@ export default function RenderSheet(p: Props) {
           </div>
           {working === 0 && (
             <button type="button" className="btn btn-primary" onClick={p.onClose}>
-              להמשך עם ההדמיות
+              {t("להמשך עם ההדמיות", "Continue with the renders")}
             </button>
           )}
         </div>

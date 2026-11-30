@@ -1,6 +1,8 @@
 import { access } from "@/lib/access";
 import { askJson } from "@/lib/llm";
 import { errorMessage, mode } from "@/lib/server";
+import { getLang } from "@/lib/i18n-server";
+import { makeT, type Lang } from "@/lib/i18n";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,19 +15,21 @@ type Body = {
   style: "bold" | "calm";
 };
 
-const SYSTEM = `You write on-screen copy for short Hebrew real-estate reels (Instagram/TikTok ads).
-Rules: Hebrew only (Latin only for names already given in Latin). Short, concrete, benefit-first. No emojis, no hashtags, no exclamation marks, no invented facts (no sizes, prices or features that were not given; describe only what the room type implies, e.g. light, space, view if the room is a view/balcony).
+const SYSTEM = (lang: Lang) => `You write on-screen copy for short ${lang === "en" ? "English" : "Hebrew"} real-estate reels (Instagram/TikTok ads).
+Rules: ${lang === "en" ? "English only" : "Hebrew only (Latin only for names already given in Latin)"}. Short, concrete, benefit-first. No emojis, no hashtags, no exclamation marks, no invented facts (no sizes, prices or features that were not given; describe only what the room type implies, e.g. light, space, view if the room is a view/balcony).
 Return ONLY JSON: {"hook": "...", "captions": ["...", ...], "cta": "..."}
 - hook: the first thing seen, max 6 words, makes a buyer stop scrolling, uses location or project if given.
 - captions: exactly one per room, in order, max 4 words each, a benefit of that space (not just the room name).
-- cta: max 4 words, an action (e.g. "לתיאום סיור בנכס").`;
+- cta: max 4 words, an action (e.g. "${lang === "en" ? "Book a viewing" : "לתיאום סיור בנכס"}").`;
 
 export async function POST(req: Request) {
   const gate = await access(req);
   if (gate instanceof Response) return gate;
-  if (mode() === "demo") return Response.json({ error: "חסר FAL_KEY" }, { status: 400 });
+  const lang = await getLang();
+  const t = makeT(lang);
+  if (mode() === "demo") return Response.json({ error: t("חסר FAL_KEY", "FAL_KEY is missing") }, { status: 400 });
   const b = (await req.json().catch(() => null)) as Body | null;
-  if (!b || !Array.isArray(b.rooms) || b.rooms.length > 30) return Response.json({ error: "בקשה חסרה" }, { status: 400 });
+  if (!b || !Array.isArray(b.rooms) || b.rooms.length > 30) return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
   const prompt = [
     `Project: ${b.info.name || "-"}`,
     `Location: ${b.info.location || "-"}`,
@@ -35,7 +39,7 @@ export async function POST(req: Request) {
     `Rooms in order: ${b.rooms.map((r, i) => `${i + 1}. ${r}`).join("; ")}`,
   ].join("\n");
   try {
-    const r = await askJson<{ hook?: string; captions?: string[]; cta?: string }>(SYSTEM, prompt);
+    const r = await askJson<{ hook?: string; captions?: string[]; cta?: string }>(SYSTEM(lang), prompt);
     const caps = Array.isArray(r.captions) ? r.captions.map((c) => String(c).slice(0, 60)) : [];
     return Response.json({
       hook: String(r.hook ?? "").slice(0, 80),
@@ -44,6 +48,6 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     console.error("script", e);
-    return Response.json({ error: "לא הצלחנו לכתוב טקסטים. נסו שוב.", detail: errorMessage(e) }, { status: 502 });
+    return Response.json({ error: t("לא הצלחנו לכתוב טקסטים. נסו שוב.", "We couldn't write the copy. Try again."), detail: errorMessage(e, t) }, { status: 502 });
   }
 }

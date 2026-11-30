@@ -3,11 +3,11 @@
 
 export type Aspect = "9:16" | "4:5" | "1:1" | "16:9";
 
-export const ASPECTS: Record<Aspect, { w: number; h: number; label: string; hint: string }> = {
-  "9:16": { w: 1080, h: 1920, label: "9:16", hint: "Reel וסטורי" },
-  "4:5": { w: 1080, h: 1350, label: "4:5", hint: "פיד" },
-  "1:1": { w: 1080, h: 1080, label: "1:1", hint: "ריבוע" },
-  "16:9": { w: 1920, h: 1080, label: "16:9", hint: "אתר ויוטיוב" },
+export const ASPECTS: Record<Aspect, { w: number; h: number; label: string; hint: string; hintEn: string }> = {
+  "9:16": { w: 1080, h: 1920, label: "9:16", hint: "Reel וסטורי", hintEn: "Reels and Stories" },
+  "4:5": { w: 1080, h: 1350, label: "4:5", hint: "פיד", hintEn: "Feed" },
+  "1:1": { w: 1080, h: 1080, label: "1:1", hint: "ריבוע", hintEn: "Square" },
+  "16:9": { w: 1920, h: 1080, label: "16:9", hint: "אתר ויוטיוב", hintEn: "Website and YouTube" },
 };
 
 export type MotionId =
@@ -23,39 +23,46 @@ export type MotionId =
 // s = scale, x/y = offset as a fraction of the frame.
 export type KB = { s0: number; s1: number; x0: number; x1: number; y0: number; y1: number };
 
-export const MOTIONS: Record<MotionId, { he: string; en: string; kb: KB }> = {
+export const MOTIONS: Record<MotionId, { he: string; eng: string; en: string; kb: KB }> = {
   push_in: {
     he: "דולי פנימה",
+    eng: "Dolly in",
     en: "The camera performs a slow, smooth dolly-in, moving steadily forward into the space.",
     kb: { s0: 1.0, s1: 1.16, x0: 0, x1: 0, y0: 0, y1: 0 },
   },
   pull_out: {
     he: "דולי החוצה",
+    eng: "Dolly out",
     en: "The camera performs a slow, smooth dolly-out, moving backward to gradually reveal more of the space.",
     kb: { s0: 1.18, s1: 1.0, x0: 0, x1: 0, y0: 0, y1: 0 },
   },
   slide: {
     he: "החלקה לצד",
+    eng: "Slide sideways",
     en: "The camera glides in a slow lateral tracking move from right to left, with natural parallax between foreground and background.",
     kb: { s0: 1.14, s1: 1.14, x0: 0.05, x1: -0.05, y0: 0, y1: 0 },
   },
   orbit: {
     he: "קשת סביב החלל",
+    eng: "Arc around the space",
     en: "The camera moves in a slow, gentle arc around the center of the space, revealing depth and parallax.",
     kb: { s0: 1.12, s1: 1.2, x0: -0.04, x1: 0.04, y0: 0, y1: 0 },
   },
   drone_rise: {
     he: "רחפן עולה",
+    eng: "Rising drone",
     en: "Aerial drone shot, slowly rising upward while gently pushing toward the building.",
     kb: { s0: 1.12, s1: 1.22, x0: 0, x1: 0, y0: 0.04, y1: -0.04 },
   },
   tilt_up: {
     he: "טילט למעלה",
+    eng: "Tilt up",
     en: "The camera slowly tilts up to reveal the ceiling height and the windows.",
     kb: { s0: 1.14, s1: 1.14, x0: 0, x1: 0, y0: 0.05, y1: -0.05 },
   },
   walkthrough: {
     he: "הליכה פנימה",
+    eng: "Walk in",
     en: "Steady first-person gimbal walkthrough, moving forward through the space as if a buyer is walking in.",
     kb: { s0: 1.0, s1: 1.28, x0: 0, x1: 0, y0: 0, y1: 0 },
   },
@@ -75,37 +82,40 @@ export type RoomId =
   | "other";
 
 // Order here = order of a typical tour (used by "sort by tour").
-export const ROOMS: { id: RoomId; he: string; en: string; motion: MotionId }[] = [
-  { id: "exterior", he: "חזית", en: "the exterior facade of a residential building", motion: "drone_rise" },
-  { id: "lobby", he: "לובי", en: "an elegant residential building lobby", motion: "walkthrough" },
-  { id: "amenities", he: "בריכה ומתקנים", en: "the building's amenities and pool area", motion: "orbit" },
-  { id: "living", he: "סלון", en: "a living room", motion: "push_in" },
-  { id: "kitchen", he: "מטבח", en: "a kitchen", motion: "slide" },
-  { id: "dining", he: "פינת אוכל", en: "a dining area", motion: "orbit" },
-  { id: "bedroom", he: "חדר שינה", en: "a bedroom", motion: "push_in" },
-  { id: "bathroom", he: "חדר רחצה", en: "a bathroom", motion: "slide" },
-  { id: "balcony", he: "מרפסת", en: "a balcony terrace", motion: "push_in" },
-  { id: "view", he: "נוף", en: "the view from the apartment", motion: "slide" },
-  { id: "other", he: "לא צוין", en: "an interior space", motion: "push_in" },
+export const ROOMS: { id: RoomId; he: string; eng: string; en: string; motion: MotionId }[] = [
+  { id: "exterior", he: "חזית", eng: "Exterior", en: "the exterior facade of a residential building", motion: "drone_rise" },
+  { id: "lobby", he: "לובי", eng: "Lobby", en: "an elegant residential building lobby", motion: "walkthrough" },
+  { id: "amenities", he: "בריכה ומתקנים", eng: "Pool and amenities", en: "the building's amenities and pool area", motion: "orbit" },
+  { id: "living", he: "סלון", eng: "Living room", en: "a living room", motion: "push_in" },
+  { id: "kitchen", he: "מטבח", eng: "Kitchen", en: "a kitchen", motion: "slide" },
+  { id: "dining", he: "פינת אוכל", eng: "Dining area", en: "a dining area", motion: "orbit" },
+  { id: "bedroom", he: "חדר שינה", eng: "Bedroom", en: "a bedroom", motion: "push_in" },
+  { id: "bathroom", he: "חדר רחצה", eng: "Bathroom", en: "a bathroom", motion: "slide" },
+  { id: "balcony", he: "מרפסת", eng: "Balcony", en: "a balcony terrace", motion: "push_in" },
+  { id: "view", he: "נוף", eng: "View", en: "the view from the apartment", motion: "slide" },
+  { id: "other", he: "לא צוין", eng: "Not specified", en: "an interior space", motion: "push_in" },
 ];
 
 export const roomById = (id: RoomId) => ROOMS.find((r) => r.id === id) ?? ROOMS[ROOMS.length - 1];
 
 export type LightId = "day" | "golden" | "dusk";
 
-export const LIGHTS: Record<LightId, { he: string; en: string; sky: [string, string] }> = {
+export const LIGHTS: Record<LightId, { he: string; eng: string; en: string; sky: [string, string] }> = {
   day: {
     he: "יום",
+    eng: "Day",
     en: "Bright natural daylight, true to the original photo.",
     sky: ["#D7E8F4", "#8DB8DE"],
   },
   golden: {
     he: "שעת זהב",
+    eng: "Golden hour",
     en: "Warm golden-hour sunlight gradually pours in, casting soft long shadows that slowly drift across the surfaces.",
     sky: ["#F6D08A", "#E07B3F"],
   },
   dusk: {
     he: "דמדומים",
+    eng: "Dusk",
     en: "The light gradually shifts to blue-hour dusk, and warm interior lights softly turn on and glow.",
     sky: ["#7D86C2", "#232B57"],
   },
@@ -142,15 +152,15 @@ export type Family = "seedance" | "wan";
 export type Resolution = "720p" | "1080p";
 export type ModelKey = "seedance720" | "seedance1080" | "wan720" | "wan1080";
 
-export const FAMILIES: Record<Family, { name: string; note: string }> = {
-  seedance: { name: "Seedance 2.5", note: "הכי מציאותי. יקר, ולוקח כמה דקות לקליפ." },
-  wan: { name: "Wan 3.0", note: "זול פי 4–5 ומהיר יותר. טוב לטיוטות ולהשוואה." },
+export const FAMILIES: Record<Family, { name: string; note: string; noteEn: string }> = {
+  seedance: { name: "Seedance 2.5", note: "הכי מציאותי. יקר, ולוקח כמה דקות לקליפ.", noteEn: "The most realistic. Expensive, and takes a few minutes per clip." },
+  wan: { name: "Wan 3.0", note: "זול פי 4–5 ומהיר יותר. טוב לטיוטות ולהשוואה.", noteEn: "4–5 times cheaper and faster. Good for drafts and comparison." },
 };
 
 // Prices are fal.ai list prices for one 5-second clip without audio (Nov 2026).
 export const MODELS: Record<
   ModelKey,
-  { family: Family; resolution: Resolution; endpoint: string; he: string; name: string; note: string; pricePerClip: number }
+  { family: Family; resolution: Resolution; endpoint: string; he: string; name: string; note: string; noteEn: string; pricePerClip: number }
 > = {
   seedance720: {
     family: "seedance",
@@ -159,6 +169,7 @@ export const MODELS: Record<
     he: "Seedance 720p",
     name: "Seedance 2.5",
     note: "ברירת המחדל. מספיק לרשתות",
+    noteEn: "The default. Enough for social",
     pricePerClip: 2.37,
   },
   seedance1080: {
@@ -168,6 +179,7 @@ export const MODELS: Record<
     he: "Seedance 1080p",
     name: "Seedance 2.5",
     note: "הכי חד, לאתר ולמסכים גדולים",
+    noteEn: "The sharpest, for websites and large screens",
     pricePerClip: 5.82,
   },
   wan720: {
@@ -177,6 +189,7 @@ export const MODELS: Record<
     he: "Wan 720p",
     name: "Wan 3.0",
     note: "זול ומהיר, לטיוטות",
+    noteEn: "Cheap and fast, for drafts",
     pricePerClip: 0.5,
   },
   wan1080: {
@@ -186,6 +199,7 @@ export const MODELS: Record<
     he: "Wan 1080p",
     name: "Wan 3.0",
     note: "זול, חד",
+    noteEn: "Cheap and sharp",
     pricePerClip: 1.0,
   },
 };
@@ -197,10 +211,10 @@ export const DEFAULT_MODEL: ModelKey = "wan720";
 
 // What customers choose: a level of quality, never a model name.
 export type Quality = "standard" | "hd" | "premium";
-export const QUALITIES: Record<Quality, { he: string; note: string; model: ModelKey }> = {
-  standard: { he: "רגיל", note: "720p. ל-⁠Reel, לסטורי ולמודעות. הכי מהיר.", model: "wan720" },
-  hd: { he: "HD", note: "1080p. לאתר, ליוטיוב ולמסכים גדולים.", model: "wan1080" },
-  premium: { he: "פרימיום", note: "הריאליזם הכי גבוה, לנכסי יוקרה ולשוט הפתיחה. לוקח כמה דקות.", model: "seedance720" },
+export const QUALITIES: Record<Quality, { he: string; eng: string; note: string; noteEn: string; model: ModelKey }> = {
+  standard: { he: "רגיל", eng: "Standard", note: "720p. ל-⁠Reel, לסטורי ולמודעות. הכי מהיר.", noteEn: "720p. For Reels, Stories and ads. The fastest.", model: "wan720" },
+  hd: { he: "HD", eng: "HD", note: "1080p. לאתר, ליוטיוב ולמסכים גדולים.", noteEn: "1080p. For websites, YouTube and large screens.", model: "wan1080" },
+  premium: { he: "פרימיום", eng: "Premium", note: "הריאליזם הכי גבוה, לנכסי יוקרה ולשוט הפתיחה. לוקח כמה דקות.", noteEn: "The highest realism, for luxury properties and the opening shot. Takes a few minutes.", model: "seedance720" },
 };
 export const qualityOf = (m: ModelKey): Quality =>
   (Object.keys(QUALITIES) as Quality[]).find((q) => QUALITIES[q].model === m) ?? (m.startsWith("seedance") ? "premium" : m.endsWith("1080") ? "hd" : "standard");
@@ -220,9 +234,9 @@ export const EDIT_GUARD =
 export const CLIP_SECONDS = 5;
 
 export type Pace = "calm" | "brisk";
-export const PACES: Record<Pace, { he: string; seconds: number }> = {
-  calm: { he: "רגוע", seconds: 4.6 },
-  brisk: { he: "דינמי", seconds: 3 },
+export const PACES: Record<Pace, { he: string; eng: string; seconds: number }> = {
+  calm: { he: "רגוע", eng: "Calm", seconds: 4.6 },
+  brisk: { he: "דינמי", eng: "Dynamic", seconds: 3 },
 };
 
 // Interior renders for projects that have no photos yet (from a plan and references).

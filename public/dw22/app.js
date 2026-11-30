@@ -90,7 +90,7 @@
     z = 0; drawMap();
     zoomMap(3, 6500, () => {
       $("replay").hidden = false;
-      if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 2600);
+      if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 3800);
     });
   }
   $("near").innerHTML = [
@@ -103,11 +103,13 @@
   $("intro").addEventListener("pointerdown", () => clearTimeout(autoNext));
 
   /* ------------------------------------------------------------------ budynek */
-  const bld = $("bld"), box = $("bldBox"), frameImg = $("frame"), bldBg = $("bldBg"), ov = $("ov");
+  const bld = $("bld"), box = $("bldBox"), cv = $("frame"), ctx = cv.getContext("2d"), ov = $("ov");
   const N = D.frames.length;
   const frameSrc = (i) => `frames/${String(i + 1).padStart(2, "0")}.webp`;
-  const loaded = [];
-  let fi = 0, sel = null, spin = 0, bgTimer = 0;
+  const TOP = 0.15, MID = 0.8; // where the developer's 5:4 render sits inside a square frame
+  const imgs = [], ready = [];
+  let fi = 0, sel = null, started = false;
+  let pos = 0, aim = 0, praf = 0, moving = false, anim = null; // pos: where the turn is, in frames (fractional while moving)
   const filter = { floor: null, rooms: null };
 
   const points = (d) => (d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
@@ -128,6 +130,11 @@
     return { area, c };
   }
   const shapes = D.frames.map((fr) => Object.fromEntries(Object.entries(fr).map(([id, d]) => [id, shape(d)])));
+  const mid = D.frames.map((fr) => { // horizontal centre of the building in each frame, from its outlines
+    let lo = Infinity, hi = -Infinity;
+    for (const id in fr) { const p = points(fr[id]); for (let i = 0; i < p.length; i += 2) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } }
+    return lo < hi ? (lo + hi) / 2 : 1000;
+  });
   const bestFrame = (id) => {
     let b = -1, a = 0;
     shapes.forEach((s, i) => { if (s[id] && s[id].area > a) { a = s[id].area; b = i; } });
@@ -135,18 +142,47 @@
   };
   const matches = (f) => (filter.floor === null || f.floor === filter.floor) && (filter.rooms === null || f.rooms === filter.rooms);
 
-  function preload(i) { if (!loaded[i]) { loaded[i] = new Image(); loaded[i].src = frameSrc(i); } return loaded[i]; }
-  function preloadAll() {
-    let k = 1;
-    const next = () => {
-      if (k > N / 2) return;
-      const a = preload((fi + k) % N), b = preload((fi - k + N) % N);
-      k++;
-      let left = 2; const go = () => --left || next();
-      [a, b].forEach((im) => (im.complete ? go() : (im.onload = im.onerror = go)));
-    };
-    next();
+  // Frames are fetched and decoded ahead, then painted on one canvas: turning never waits on a download or a decode.
+  const wrap = (i) => ((i % N) + N) % N;
+  function preload(i) {
+    if (imgs[i]) return imgs[i];
+    const im = (imgs[i] = new Image());
+    im.decoding = "async";
+    im.src = frameSrc(i);
+    const done = () => { ready[i] = true; if (i === wrap(Math.round(aim)) || !started) paint(); };
+    (im.decode ? im.decode() : new Promise((r, j) => { im.onload = r; im.onerror = j; })).then(done, () => { im.onload = done; });
+    return im;
   }
+  function preloadAll() { // nearest frames first, four at a time
+    const order = [];
+    for (let k = 0; k <= N / 2; k++) { order.push(wrap(fi + k)); if (k) order.push(wrap(fi - k)); }
+    let at = 0;
+    const next = () => {
+      while (at < order.length && imgs[order[at]]) at++;
+      if (at >= order.length) return;
+      const im = preload(order[at++]);
+      const go = () => next();
+      if (im.complete) go(); else { im.addEventListener("load", go, { once: true }); im.addEventListener("error", go, { once: true }); }
+    };
+    for (let k = 0; k < 4; k++) next();
+  }
+  function nearestReady(i) {
+    for (let k = 0; k <= N / 2; k++) { if (ready[wrap(i + k)]) return wrap(i + k); if (ready[wrap(i - k)]) return wrap(i - k); }
+    return -1;
+  }
+  function paint() {
+    const i = nearestReady(Math.round(aim));
+    if (i < 0) return;
+    const changed = i !== fi || !started;
+    fi = i; started = true;
+    const im = imgs[i];
+    if (im.naturalWidth > im.naturalHeight * 1.1) { // a frame without the extra scenery: only the middle band is picture
+      ctx.fillStyle = "#5f6b5a"; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(im, 0, TOP * cv.height, cv.width, MID * cv.height);
+    } else ctx.drawImage(im, 0, 0, cv.width, cv.height);
+    if (changed) { drawOverlay(); follow(); }
+  }
+  function request(p) { aim = p; if (!praf) praf = requestAnimationFrame(() => { praf = 0; paint(); }); }
   function drawOverlay() {
     const fr = D.frames[fi];
     let html = "";
@@ -160,22 +196,31 @@
     }
     ov.innerHTML = html;
   }
-  function setFrame(i) {
-    fi = ((i % N) + N) % N;
-    frameImg.src = preload(fi).src;
-    drawOverlay(); follow();
-    clearTimeout(bgTimer);
-    bgTimer = setTimeout(() => { bldBg.src = frameSrc(fi); }, 220);
+  function setFrame(i) { stop(); pos = wrap(i); preload(pos); request(pos); }
+  function stop() { if (anim) { cancelAnimationFrame(anim); anim = null; } }
+  function settle() { moving = false; bld.classList.remove("moving"); pos = wrap(Math.round(pos)); request(pos); follow(); }
+  function rotateTo(target, done) { // eased turn along the shorter way round
+    stop();
+    let d = wrap(target - Math.round(pos)); if (d > N / 2) d -= N;
+    if (reduce || !d) { setFrame(target); done && done(); return; }
+    const from = pos, ms = Math.min(1100, 160 + Math.abs(d) * 55), t0 = performance.now();
+    moving = true; bld.classList.add("moving");
+    const step = (now) => {
+      const t = clamp((now - t0) / ms, 0, 1);
+      pos = from + d * ease(t); request(pos);
+      if (t < 1) anim = requestAnimationFrame(step); else { anim = null; settle(); done && done(); }
+    };
+    anim = requestAnimationFrame(step);
   }
-  function rotateTo(target, done) {
-    clearInterval(spin);
-    let d = (((target - fi) % N) + N) % N;
-    const dir = d > N / 2 ? -1 : 1;
-    if (reduce) { setFrame(target); done && done(); return; }
-    spin = setInterval(() => {
-      if (fi === target) { clearInterval(spin); done && done(); return; }
-      setFrame(fi + dir);
-    }, 42);
+  function glide(v) { // keep turning after a flick, slowing down; v in frames per millisecond
+    stop();
+    let last = performance.now();
+    const step = (now) => {
+      const dt = Math.min(48, now - last); last = now;
+      pos += v * dt; v *= Math.pow(0.9935, dt); request(pos);
+      if (Math.abs(v) > 0.003) anim = requestAnimationFrame(step); else { anim = null; settle(); }
+    };
+    anim = requestAnimationFrame(step);
   }
   let zoomed = false;
   $("zoomBtn").onclick = () => {
@@ -186,50 +231,64 @@
   };
   function layoutBld() {
     const w = app.clientWidth, h = app.clientHeight;
-    // the frame always fills the screen; on a tall phone that crops its sides, so the view follows the chosen apartment
-    // wide screens are always filled; a tall phone shows more of the street unless the visitor zooms in
-    const W = Math.max(w, zoomed ? h * 1.25 : Math.min(h * 1.25, w * 1.75)), H = W * 0.8;
-    box.style.width = W + "px"; box.style.height = H + "px";
-    box.style.marginTop = (H > h ? -0.47 * H : -H / 2 - (h - H) * 0.12) + "px";
-    $("zoomBtn").hidden = h * 1.25 <= w * 1.75;
+    // Frames are square: the developer's 5:4 render sits 15% from the top (TOP) and fills 80% of the height (MID),
+    // with extra scenery above and below. A wide screen is covered by the render itself; a tall phone by the whole
+    // square, which shows the street and surroundings, unless the visitor zooms in.
+    const tall = h > w;
+    const W = tall && !zoomed ? Math.max(w, h) : Math.max(w, h * 1.25);
+    box.style.width = box.style.height = W + "px";
+    // put the building (about 47% down the render) in the middle of the screen, without uncovering an edge
+    box.style.marginTop = clamp(-(TOP + MID * 0.47) * W, h / 2 - W, -h / 2) + "px";
+    $("zoomBtn").hidden = !tall;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const cw = Math.round(W * dpr), ch = cw;
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; ctx.imageSmoothingQuality = "high"; if (started) paint(); }
     follow();
   }
   function follow() {
     const w = app.clientWidth, W = box.offsetWidth, spare = Math.max(0, (W - w) / 2);
-    const s = sel && shapes[fi][sel];
-    const dx = s ? clamp((0.5 - s.c[0] / 2000) * W, -spare, spare) : 0;
+    // keep the building in the middle of the screen; once the turn stops, lean toward the chosen apartment
+    const s = !moving && sel && shapes[fi][sel];
+    const cx = s ? (s.c[0] + mid[fi]) / 2 : mid[fi];
+    const dx = clamp((0.5 - cx / 2000) * W, -spare, spare);
     box.style.marginLeft = -W / 2 + dx + "px";
   }
 
   // drag to turn, tap to pick
   let drag = null;
+  const stepPx = () => clamp(app.clientWidth / 26, 12, 40); // pixels of drag per frame
   bld.addEventListener("pointerdown", (e) => {
     if (e.button) return;
-    clearInterval(spin);
-    drag = { x: e.clientX, y: e.clientY, f: fi, moved: false, id: e.target.dataset && e.target.dataset.id };
+    const wasMoving = !!anim; stop();
+    drag = { x: e.clientX, y: e.clientY, p: pos, moved: wasMoving, id: !wasMoving && e.target.dataset && e.target.dataset.id, track: [[performance.now(), e.clientX]] };
     bld.setPointerCapture(e.pointerId);
   });
   bld.addEventListener("pointermove", (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x;
     if (!drag.moved && Math.hypot(dx, e.clientY - drag.y) < 7) return;
-    drag.moved = true; bld.classList.add("dragging");
-    const step = Math.max(12, app.clientWidth / 34);
-    const to = drag.f - Math.round(dx / step);
-    if ((((to % N) + N) % N) !== fi) setFrame(to);
+    if (!drag.moved || !moving) { drag.moved = true; moving = true; bld.classList.add("dragging", "moving"); }
+    const now = performance.now();
+    drag.track.push([now, e.clientX]);
+    while (drag.track.length > 2 && now - drag.track[0][0] > 90) drag.track.shift();
+    pos = drag.p - dx / stepPx();
+    request(pos);
   });
-  const endDrag = () => {
+  const endDrag = (e) => {
     if (!drag) return;
     bld.classList.remove("dragging");
-    if (!drag.moved) drag.id ? select(drag.id) : select(null);
-    drag = null;
+    const d = drag; drag = null;
+    if (!d.moved) { moving = false; bld.classList.remove("moving"); d.id ? select(d.id) : select(null); return; }
+    const t = d.track, a = t[0], b = [performance.now(), e ? e.clientX : t[t.length - 1][1]];
+    const v = b[0] - a[0] > 8 ? -(b[1] - a[1]) / (b[0] - a[0]) / stepPx() : 0;
+    Math.abs(v) > 0.006 && !reduce ? glide(clamp(v, -0.06, 0.06)) : settle();
   };
   bld.addEventListener("pointerup", endDrag);
-  bld.addEventListener("pointercancel", () => { drag = null; bld.classList.remove("dragging"); });
+  bld.addEventListener("pointercancel", () => endDrag());
   $("turnL").onclick = () => rotateTo((fi + 3) % N);
   $("turnR").onclick = () => rotateTo((fi - 3 + N) % N);
   addEventListener("keydown", (e) => {
-    if (stage === "bld" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) setFrame(fi + (e.key === "ArrowLeft" ? 1 : -1));
+    if (stage === "bld" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) rotateTo(wrap(fi + (e.key === "ArrowLeft" ? 1 : -1)));
     if (stage === "room" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) stepSpace(e.key === "ArrowLeft" ? -1 : 1);
     if (e.key === "Escape") { $("mini").classList.remove("big"); if (stage === "bld") select(null); }
   });
@@ -285,10 +344,22 @@
   const withTour = (byId.M11 && byId.M11.tour && byId.M11) || flats.find((f) => f.tour);
   $("readyKey").hidden = !withTour || flats.every((f) => f.tour);
 
+  let opened = false;
+  function hint() { // one short reminder of the two gestures, the first time the building is shown
+    const el = $("coach");
+    el.hidden = false;
+    const off = () => { el.hidden = true; bld.removeEventListener("pointerdown", off); };
+    bld.addEventListener("pointerdown", off);
+    setTimeout(off, 6000);
+  }
   function goBld() {
     clearTimeout(autoNext);
     if (stage === "map") zoomMap(4.4, 1100);
-    if (!frameImg.src) { setFrame(5); bldBg.src = frameSrc(0); setTimeout(() => { if (!sel) withTour ? select(withTour.id) : rotateTo(0); }, 700); }
+    if (!opened) {
+      opened = true;
+      if (!sel) { setFrame(5); setTimeout(() => { if (!sel && !drag) withTour ? select(withTour.id) : rotateTo(0); }, 700); }
+      hint();
+    }
     setStage("bld");
     preloadAll();
   }
@@ -300,6 +371,53 @@
   const pan = { x: 0, y: 0, tx: 0, ty: 0, rx: 0, ry: 0 };
   const roomSrc = (f, n) => `rooms/${f.tour.views[n].img}.webp`;
   const space = (n) => cur.spaces.find((s) => s.n === n);
+  const WALK = ["M11"];
+
+  // 360° rooms: look around freely, and step to the next room through the labels in the picture
+  let pv = null, links = [], looked = false;
+  try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
+  const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
+  if (pv) {
+    room.classList.add("has-pano");
+    pv.wheelZoom = false; // the page around the frame keeps its scroll
+    pv.fov = (106 * Math.PI) / 180;
+    pv.onTouch = () => { looked = true; bigPlan(false); };
+    pv.onFrame = () => {
+      turnCone((pv.yaw * 180) / Math.PI);
+      links.forEach((l) => {
+        const q = pv.project(l.yaw, l.pitch);
+        l.el.style.visibility = q.visible ? "" : "hidden";
+        l.el.style.transform = `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px) translate(-50%, -50%)`;
+      });
+    };
+  }
+  // direction on the plan from one camera spot to another, clockwise from east
+  const bearing = (a, b) => Math.atan2((b.cam[1] - a.cam[1]) * cur.plan.h, (b.cam[0] - a.cam[0]) * cur.plan.w);
+  function showPano(n, first, from) {
+    const V = cur.tour.views, v = V[n], d = (v.dir * Math.PI) / 180;
+    const near = order.filter((m) => m !== n && V[m])
+      .map((m) => ({ m, dist: Math.hypot((V[m].cam[0] - v.cam[0]) * cur.plan.w, (V[m].cam[1] - v.cam[1]) * cur.plan.h), yaw: bearing(v, V[m]) - d }))
+      .sort((a, b) => a.dist - b.dist).slice(0, 3);
+    const hots = $("hots"); hots.innerHTML = "";
+    links = near.map((x, k) => {
+      const el = document.createElement("button");
+      el.type = "button"; el.className = "hot"; el.innerHTML = `<i></i>${space(x.m).name}`;
+      el.onclick = () => goSpace(order.indexOf(x.m), false, n);
+      hots.appendChild(el);
+      // labels in nearly the same direction sit one above the other
+      const clash = near.slice(0, k).filter((y) => Math.abs(Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw))) < 0.5).length;
+      loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
+      return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
+    });
+    // arriving through a label, keep walking the same way; otherwise start on the view the room was drawn from
+    const yaw0 = from && V[from] ? bearing(V[from], v) - d : 0;
+    loadPano(`pano/${v.img}.webp`).then((img) => {
+      if (order[si] !== n || cur.tour.views[n] !== v) return;
+      pv.setImage(img, first ? 0 : 420);
+      pv.lookAt(yaw0, 0);
+      if (!looked && !reduce) pv.autoRotate(0.05);
+    }).catch(() => {});
+  }
 
   function enter() {
     const f = byId[sel]; if (!f) return;
@@ -307,7 +425,7 @@
     const start = () => { openRoom(f); setStage("room"); };
     if (!s || reduce) { start(); return; }
     const r = box.getBoundingClientRect(), a = app.getBoundingClientRect();
-    const ox = s.c[0] / 2000, oy = s.c[1] / 1600;
+    const ox = s.c[0] / 2000, oy = TOP + MID * (s.c[1] / 1600);
     const tx = a.left + a.width / 2 - (r.left + r.width * ox), ty = a.top + a.height / 2 - (r.top + r.height * oy);
     app.classList.add("busy");
     box.style.transformOrigin = `${ox * 100}% ${oy * 100}%`;
@@ -359,7 +477,7 @@
     img.style.marginLeft = (-img.naturalWidth * s) / 2 + "px"; img.style.marginTop = (-img.naturalHeight * s) / 2 + "px";
     pan.rx = Math.max(0, (img.naturalWidth * s - w) / 2); pan.ry = Math.max(0, (img.naturalHeight * s - h) / 2);
   }
-  function goSpace(i, first) {
+  function goSpace(i, first, from) {
     si = ((i % order.length) + order.length) % order.length;
     const n = order[si], s = space(n);
     $("spaceLine").innerHTML = `${s.name}<small>${num(s.area)} m²</small>`;
@@ -368,7 +486,8 @@
       else b.removeAttribute("aria-current");
     });
     drawPlans();
-    if (!cur.tour) return;
+    if (!cur.tour) { links = []; $("hots").innerHTML = ""; return; }
+    if (pv) { showPano(n, first, from); return; }
     const next = views[(vi = 1 - vi)], img = next.firstElementChild;
     const show = () => {
       if (order[si] !== n) return;
@@ -394,30 +513,50 @@
     $("miniPlan").innerHTML = planHtml(f);
     $("bigPlan").innerHTML = f.tour ? "" : planHtml(f);
     $("ask").href = `mailto:biuro@dw22.pl?subject=${encodeURIComponent(`Zapytanie o mieszkanie ${f.id} (DW22)`)}`;
+    $("ask").onclick = () => tell("enquire", { id: f.id });
     $("roomPdf").href = f.pdf;
+    $("walk").hidden = !WALK.includes(f.id); $("walk").href = `walk.html?m=${f.id}`; // free walk through a 3D model, where one exists
     $("note").textContent = f.tour
-      ? `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
+      ? pv ? "Wizualizacja poglądowa · widok 360° · przeciągnij, aby się rozejrzeć"
+      : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
       : "Wizualizacje wnętrz tego mieszkania są w przygotowaniu. Na planie zaznaczono pomieszczenia.";
-    mini.classList.remove("big");
+    bigPlan(false);
     goSpace(0, true);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
     tell("enter", { id: f.id });
   }
   $("spaces").onclick = (e) => { const b = e.target.closest("button"); if (b) goSpace(order.indexOf(b.dataset.n)); };
-  const planClick = (e) => { const n = e.target.dataset && e.target.dataset.n; if (n) { goSpace(order.indexOf(n)); mini.classList.remove("big"); } };
+  const small = matchMedia("(max-width: 640px)");
+  const planClick = (e) => {
+    if (small.matches && e.currentTarget.id === "miniPlan" && !mini.classList.contains("big")) return bigPlan(true); // thumbnail: open first
+    const n = e.target.dataset && e.target.dataset.n; if (n) { goSpace(order.indexOf(n)); bigPlan(false); }
+  };
   $("miniPlan").onclick = planClick; $("bigPlan").onclick = planClick;
-  $("miniZoom").onclick = () => mini.classList.toggle("big");
+  function bigPlan(on) {
+    mini.classList.toggle("big", on);
+    $("shade").hidden = !on;
+    $("miniZoom").setAttribute("aria-label", on ? "Zmniejsz plan" : "Powiększ plan");
+    $("miniZoom").textContent = on ? "×" : "⤢";
+    if (on && cur) { // as large as fits both ways
+      const w = app.clientWidth, h = app.clientHeight, a = cur.plan.w / cur.plan.h;
+      mini.style.width = Math.min(w * 0.92, 900, (h * 0.8) * a) + "px";
+    } else mini.style.width = "";
+  }
+  $("miniZoom").onclick = () => bigPlan(!mini.classList.contains("big"));
+  $("shade").onclick = () => bigPlan(false);
+  $("prevSpace").onclick = () => stepSpace(-1);
+  $("nextSpace").onclick = () => stepSpace(1);
 
   // look around: drag on touch, follow the pointer on desktop, drift when idle
   let rdrag = null;
   room.addEventListener("pointerdown", (e) => {
-    if (!cur || !cur.tour || e.button) return;
-    mini.classList.remove("big");
+    if (pv || !cur || !cur.tour || e.button) return;
+    bigPlan(false);
     rdrag = { x: e.clientX, y: e.clientY, px: pan.tx, py: pan.ty };
     room.setPointerCapture(e.pointerId); room.classList.add("dragging");
   });
   room.addEventListener("pointermove", (e) => {
-    if (!cur || !cur.tour) return;
+    if (pv || !cur || !cur.tour) return;
     lastTouch = performance.now();
     if (rdrag) {
       pan.tx = clamp(rdrag.px + (e.clientX - rdrag.x), -pan.rx, pan.rx);
@@ -432,7 +571,7 @@
   room.addEventListener("pointerup", endR); room.addEventListener("pointercancel", endR);
 
   function loop(now) {
-    if (stage === "room" && cur && cur.tour) {
+    if (!pv && stage === "room" && cur && cur.tour) {
       if (!rdrag && !reduce && now - lastTouch > 3500) pan.tx = Math.sin((now - lastTouch - 3500) / 5200) * pan.rx * 0.6;
       pan.x += (pan.tx - pan.x) * 0.07; pan.y += (pan.ty - pan.y) * 0.07;
       const img = views[vi].firstElementChild;
@@ -452,7 +591,7 @@
   };
   addEventListener("resize", () => {
     layoutMap(); layoutBld();
-    if (cur && cur.tour) fit(views[vi].firstElementChild);
+    if (!pv && cur && cur.tour) fit(views[vi].firstElementChild);
   });
   layoutMap(); layoutBld(); count(); setStage("map");
   preload(0); preload(5);

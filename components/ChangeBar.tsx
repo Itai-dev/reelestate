@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useLang, useT } from "./Lang";
 import Thinking from "./Thinking";
 
 type SR = {
@@ -24,6 +25,8 @@ export default function ChangeBar(p: {
   onSend: (text: string) => void;
   onUndo: (id: string) => void;
 }) {
+  const t = useT();
+  const lang = useLang();
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
   const rec = useRef<SR | null>(null);
@@ -43,7 +46,7 @@ export default function ChangeBar(p: {
       return;
     }
     const r = new C();
-    r.lang = "he-IL";
+    r.lang = lang === "en" ? "en-US" : "he-IL";
     r.interimResults = true;
     r.continuous = false;
     r.onresult = (e) => {
@@ -67,7 +70,7 @@ export default function ChangeBar(p: {
 
   return (
     <section className="changebar" aria-labelledby="cb-title">
-      <h2 id="cb-title">מה לשנות?</h2>
+      <h2 id="cb-title">{t("מה לשנות?", "What should change?")}</h2>
       <form
         className="cb-form"
         onSubmit={(e) => {
@@ -78,19 +81,19 @@ export default function ChangeBar(p: {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={listening ? "מקשיב…" : "למשל: שקיעה במטבח, והמחיר 4.8 מיליון"}
-          aria-label="מה לשנות"
+          placeholder={listening ? t("מקשיב…", "Listening…") : t("למשל: שקיעה במטבח, והמחיר 4.8 מיליון", "e.g. sunset in the kitchen, and the price is 4.8 million")}
+          aria-label={t("מה לשנות", "What to change")}
           disabled={p.disabled}
         />
         {canSpeak && (
-          <button type="button" className={`cb-mic${listening ? " is-on" : ""}`} onClick={listen} aria-label={listening ? "עצירת ההקלטה" : "הקלטה"} disabled={p.disabled}>
+          <button type="button" className={`cb-mic${listening ? " is-on" : ""}`} onClick={listen} aria-label={listening ? t("עצירת ההקלטה", "Stop recording") : t("הקלטה", "Record")} disabled={p.disabled}>
             <svg viewBox="0 0 24 24" aria-hidden>
               <rect x="9" y="3.5" width="6" height="11" rx="3" />
               <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5" />
             </svg>
           </button>
         )}
-        <button type="submit" className="cb-send" disabled={!text.trim() || p.busy || p.disabled} aria-label="שליחה">
+        <button type="submit" className="cb-send" disabled={!text.trim() || p.busy || p.disabled} aria-label={t("שליחה", "Send")}>
           <svg viewBox="0 0 24 24" aria-hidden>
             <path d="M19 12H5M11 6l-6 6 6 6" />
           </svg>
@@ -102,13 +105,13 @@ export default function ChangeBar(p: {
             <li key={c.id} className={`is-${c.state}`}>
               <b>{c.text}</b>
               {c.state === "working" ? (
-                <Thinking compact lines={[c.reply || "מבין מה לשנות", "מעדכן את ה-⁠Reel"]} />
+                <Thinking compact lines={[c.reply || t("מבין מה לשנות", "Working out what to change"), t("מעדכן את ה-⁠Reel", "Updating the Reel")]} />
               ) : (
                 <span>
                   {c.reply}
                   {c.canUndo && c.state === "done" && (
                     <button type="button" className="link" onClick={() => p.onUndo(c.id)}>
-                      ביטול
+                      {t("ביטול", "Undo")}
                     </button>
                   )}
                 </span>

@@ -1,5 +1,6 @@
 import { authConfigured, currentUser } from "./supabase";
 import { guard } from "./server";
+import { getT } from "./i18n-server";
 import type { User } from "@supabase/supabase-js";
 
 // Who may call a paid endpoint: a signed-in user when accounts are set up,
@@ -7,10 +8,10 @@ import type { User } from "@supabase/supabase-js";
 export async function access(req: Request): Promise<{ user: User | null } | Response> {
   if (authConfigured()) {
     const user = await currentUser();
-    if (!user) return Response.json({ error: "צריך להתחבר כדי ליצור וידאו", code: "auth" }, { status: 401 });
+    if (!user) return Response.json({ error: (await getT())("צריך להתחבר כדי ליצור וידאו", "Sign in to create a video"), code: "auth" }, { status: 401 });
     return { user };
   }
-  const denied = guard(req);
+  const denied = guard(req, await getT());
   if (denied) return denied;
   return { user: null };
 }
