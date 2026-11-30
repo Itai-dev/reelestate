@@ -291,12 +291,4 @@ p, h1, ul { margin: 0; padding: 0; }
 .pin::after { bottom: -12px; width: 24px; height: 24px; margin-left: -12px; border-width: 3px; animation-duration: 1.8s; }
 @keyframes ping { from { transform: scale(.5); opacity: 1; } to { transform: scale(4.2); opacity: 0; } }
 
-/* Day or evening in the rooms */
-.daynight { display: none; box-sizing: border-box; width: 100%; min-width: 0; gap: 2px; padding: 3px; border-radius: 999px; background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); }
-.room.has-pano:not(.plan-only) ~ .roomcta .daynight { display: flex; }
-.daynight button { flex: 1 1 0; min-width: 0; border: 0; background: none; color: var(--ink); font-weight: 600; font-size: 12.5px; padding: 7px 4px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.daynight button[aria-pressed="true"] { background: var(--glass-strong); box-shadow: 0 1px 6px rgba(20, 18, 12, .15); }
-.room .pano { transition: opacity .3s ease, filter .3s ease; }
-.room.soft .pano { filter: blur(9px) saturate(1.05); transition: filter .22s ease; }
-.room.soft .hots { opacity: 0; }
 .room.has-pano { background: #0e0d0b; }

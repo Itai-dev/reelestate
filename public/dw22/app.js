@@ -421,9 +421,7 @@
   const FOV_ROOM = (124 * Math.PI) / 180;
   // sharper 360° rooms for screens wide enough to show the difference; phones keep the lighter files
   const HD = innerWidth * (devicePixelRatio || 1) >= 1500;
-  // day or evening light in the rooms; the evening pictures line up with the day ones, so the view stays put
-  let evening = false;
-  const panoSrc = (img, hd) => (evening ? `pano/night/${img}.webp` : hd ? `pano/hd/${img}.webp` : `pano/${img}.webp`);
+  const panoSrc = (img, hd) => (hd ? `pano/hd/${img}.webp` : `pano/${img}.webp`);
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
@@ -489,7 +487,7 @@
       pv.setImage(img, first || walked ? 0 : 420);
       pv.lookAt(yaw0, walked ? -0.06 : 0);
       // large screens swap in the sharper version once it has loaded, keeping the view
-      if (HD && !evening) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => pv.setImage(hd, 0), walked ? 700 : 450); }).catch(() => {});
+      if (HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => pv.setImage(hd, 0), walked ? 700 : 450); }).catch(() => {});
       if (walked) {
         pv.fov = FOV * 0.8; pv.invalidate(); room.classList.remove("walking");
         tween(620, (t) => 1 - (1 - t) * (1 - t), (t) => { pv.fov = FOV * (0.8 + 0.2 * t); pv.lookAt(yaw0, -0.06 * (1 - t)); }, land);
@@ -635,21 +633,6 @@
     $("roomMenu").setAttribute("aria-expanded", open);
     $("roomMenu").setAttribute("aria-label", open ? "Zamknij menu" : "Pokoje i opcje");
   }
-  $("daynight").onclick = (e) => {
-    const b = e.target.closest("button"); if (!b || !pv || !cur || !cur.tour) return;
-    const want = b.dataset.tod === "night"; if (want === evening) return;
-    evening = want;
-    $("daynight").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    const n = order[si], v = cur.tour.views[n];
-    // the two lights are separate pictures, so they never meet in sharp focus: the view softens,
-    // the light cross-fades while it is soft, then it sharpens again
-    const want_ = evening, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    Promise.all([loadPano(panoSrc(v.img)), (room.classList.add("soft"), wait(220))]).then(async ([img]) => {
-      if (order[si] === n && evening === want_) { pv.setImage(img, 380); await wait(400); }
-      room.classList.remove("soft");
-      if (!evening && HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && !evening) setTimeout(() => pv.setImage(hd, 0), 400); }).catch(() => {});
-    }).catch(() => room.classList.remove("soft"));
-  };
   $("roomMenu").onclick = () => roomMenu(!app.classList.contains("menu-open"));
   $("pano").addEventListener("pointerdown", () => roomMenu(false));
   $("prevSpace").onclick = () => stepSpace(-1);
