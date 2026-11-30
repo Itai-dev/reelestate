@@ -46,6 +46,15 @@
   const rings = $("rings");
   const KM_ACROSS = 31.26; // width of the widest map image on the ground
   let z = 0, mapAnim = 0, autoNext = 0;
+  const mpan = { x: 0, y: 0 }; // how far the visitor has moved the map, in screen pixels
+  const mbase = { x: 0, y: 0 }; // where the building sits: the middle of the screen left free by the card
+  function mapCentre() {
+    const w = app.clientWidth, h = app.clientHeight, c = $("intro");
+    const cl = c.offsetLeft, ct = c.offsetTop, cw = c.offsetWidth;
+    mbase.x = mbase.y = 0;
+    if (cw > w * 0.6) mbase.y = ct / 2 - h / 2 + 18; // card across the bottom: between the top of the screen and the card
+    else if (cl < w / 3) mbase.x = (cl + cw + w) / 2 - w / 2; // card on the left: between the card and the right edge
+  }
 
   rings.setAttribute("viewBox", "0 0 1000 1000");
   rings.innerHTML = [1, 2, 3].map((km) => `<g data-km="${km}"><circle cx="500" cy="500"/><text x="500">${km} km</text></g>`).join("");
@@ -55,9 +64,13 @@
       const sc = Math.pow(4, z - i);
       im.style.transform = `scale(${sc})`;
       im.style.opacity = i === 0 ? 1 : clamp((z - (i - 1)) * 1.7 - 0.2, 0, 1);
-      im.style.visibility = (i < mapImgs.length - 1 && z >= i + 1) || sc < 0.02 ? "hidden" : "visible";
+      // a wider map stays underneath, so moving the map never shows an empty edge
+      im.style.visibility = (i < mapImgs.length - 2 && z >= i + 2) || sc < 0.02 ? "hidden" : "visible";
     });
     const M = mapSq.offsetWidth || 1;
+    const ox = mbase.x + mpan.x, oy = mbase.y + mpan.y;
+    mapSq.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
+    $("pin").style.transform = `translate(calc(-50% + ${ox}px), calc(-100% + ${oy}px))`;
     rings.querySelectorAll("g").forEach((g) => {
       const r = (g.dataset.km / KM_ACROSS) * 1000 * Math.pow(4, z);
       const c = g.firstChild, t = g.lastChild;
@@ -69,7 +82,8 @@
   }
   function layoutMap() {
     const M = Math.max(app.clientWidth, app.clientHeight);
-    mapSq.style.width = mapSq.style.height = M + "px";
+    mapCentre(); // the map is a little larger when the building is off-centre, so its edges stay off screen
+    mapSq.style.width = mapSq.style.height = M + 2 * Math.max(Math.abs(mbase.x), Math.abs(mbase.y)) + "px";
     drawMap();
   }
   function zoomMap(to, ms, done) {
@@ -87,7 +101,7 @@
   function playMap(auto) {
     clearTimeout(autoNext);
     $("replay").hidden = true;
-    z = 0; drawMap();
+    z = 0; mpan.x = mpan.y = 0; drawMap();
     zoomMap(3, 6500, () => {
       $("replay").hidden = false;
       if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 3800);
@@ -99,6 +113,41 @@
     ["Szkoła Podstawowa nr 23", "13 min spacerem"], ["Park Chopina", "13 min rowerem"],
   ].map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join("");
   $("replay").onclick = () => playMap(false);
+
+  // Look around the neighbourhood: drag to move the map, pinch or scroll to zoom. It stays near the building.
+  const mapEl = $("map"), pts = new Map();
+  let mdrag = null;
+  const limitPan = () => {
+    const w = app.clientWidth, h = app.clientHeight; // the DW22 pin always stays on screen
+    mpan.x = clamp(mpan.x, -w * 0.4, w * 0.4); mpan.y = clamp(mpan.y, -h * 0.32, h * 0.32);
+  };
+  const zoomBy = (dz) => {
+    const nz = clamp(z + dz, 0, 3), k = Math.pow(4, nz - z);
+    mpan.x *= k; mpan.y *= k; z = nz; limitPan(); drawMap();
+  };
+  const takeOver = () => { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); $("replay").hidden = false; };
+  mapEl.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("a, button")) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); mapEl.setPointerCapture(e.pointerId);
+    mdrag = { x: e.clientX, y: e.clientY, d: 0 };
+  });
+  mapEl.addEventListener("pointermove", (e) => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    if (pts.size === 2) { // pinch
+      const [a, b] = [...pts.values()], before = Math.hypot(a.x - b.x, a.y - b.y);
+      p.x = e.clientX; p.y = e.clientY;
+      const after = Math.hypot(a.x - b.x, a.y - b.y);
+      if (before && after) { takeOver(); zoomBy(Math.log(after / before) / Math.log(4)); }
+      return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (!mdrag) return;
+    mdrag.d += Math.abs(dx) + Math.abs(dy);
+    if (mdrag.d > 4) { takeOver(); mpan.x += dx; mpan.y += dy; limitPan(); drawMap(); }
+  });
+  const mEnd = (e) => { pts.delete(e.pointerId); if (!pts.size) mdrag = null; };
+  mapEl.addEventListener("pointerup", mEnd); mapEl.addEventListener("pointercancel", mEnd);
+  mapEl.addEventListener("wheel", (e) => { e.preventDefault(); takeOver(); zoomBy(-e.deltaY * 0.0022); }, { passive: false });
   $("toBld").onclick = () => goBld();
   $("intro").addEventListener("pointerdown", () => clearTimeout(autoNext));
 
@@ -371,17 +420,21 @@
   const pan = { x: 0, y: 0, tx: 0, ty: 0, rx: 0, ry: 0 };
   const roomSrc = (f, n) => `rooms/${f.tour.views[n].img}.webp`;
   const space = (n) => cur.spaces.find((s) => s.n === n);
-  const WALK = ["M11"];
 
   // 360° rooms: look around freely, and step to the next room through the labels in the picture
-  let pv = null, links = [], looked = false;
+  let pv = null, links = [], touchedAt = 0, drift = [];
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
     room.classList.add("has-pano");
     pv.wheelZoom = false; // the page around the frame keeps its scroll
-    pv.fov = (106 * Math.PI) / 180;
-    pv.onTouch = () => { looked = true; bigPlan(false); };
+    // as wide as the viewer goes: the most of the room at once, even if the edges curve
+    const lens = () => { pv.fov = (118 * Math.PI) / 180; pv.invalidate(); };
+    lens(); addEventListener("resize", lens);
+    pv.onTouch = () => bigPlan(false);
+    // any touch of the room stops the slow camera move until the next room
+    const still = () => { touchedAt = performance.now(); drift.forEach(clearTimeout); drift = []; pv.autoRotate(0); };
+    $("pano").addEventListener("pointerdown", still); $("pano").addEventListener("wheel", still, { passive: true }); $("pano").addEventListener("keydown", still);
     pv.onFrame = () => {
       turnCone((pv.yaw * 180) / Math.PI);
       links.forEach((l) => {
@@ -409,13 +462,17 @@
       loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
       return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
     });
-    // arriving through a label, keep walking the same way; otherwise start on the view the room was drawn from
-    const yaw0 = from && V[from] ? bearing(V[from], v) - d : 0;
+    const yaw0 = 0; // every room opens on the view it was composed for, its best angle
     loadPano(`pano/${v.img}.webp`).then((img) => {
       if (order[si] !== n || cur.tour.views[n] !== v) return;
       pv.setImage(img, first ? 0 : 420);
       pv.lookAt(yaw0, 0);
-      if (!looked && !reduce) pv.autoRotate(0.05);
+      // after a moment the camera starts to turn slowly, easing in, until the visitor touches the room
+      drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
+      if (!reduce) {
+        const landed = performance.now();
+        [0.012, 0.025, 0.038, 0.05].forEach((sp, k) => drift.push(setTimeout(() => { if (touchedAt < landed && order[si] === n) pv.autoRotate(sp); }, 1400 + k * 350)));
+      }
     }).catch(() => {});
   }
 
@@ -515,7 +572,6 @@
     $("ask").href = `mailto:biuro@dw22.pl?subject=${encodeURIComponent(`Zapytanie o mieszkanie ${f.id} (DW22)`)}`;
     $("ask").onclick = () => tell("enquire", { id: f.id });
     $("roomPdf").href = f.pdf;
-    $("walk").hidden = !WALK.includes(f.id); $("walk").href = `walk.html?m=${f.id}`; // free walk through a 3D model, where one exists
     $("note").textContent = f.tour
       ? pv ? "Wizualizacja poglądowa · widok 360° · przeciągnij, aby się rozejrzeć"
       : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
@@ -585,7 +641,7 @@
   /* ------------------------------------------------------------------- całość */
   document.querySelector(".steps").onclick = (e) => {
     const go = e.target.dataset && e.target.dataset.go; if (!go || go === stage) return;
-    if (go === "map") { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); z = 3; drawMap(); $("replay").hidden = false; setStage("map"); }
+    if (go === "map") { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); z = 3; mpan.x = mpan.y = 0; drawMap(); $("replay").hidden = false; setStage("map"); }
     else if (go === "bld") goBld();
     else if (cur) setStage("room");
   };
