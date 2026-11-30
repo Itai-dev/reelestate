@@ -194,7 +194,9 @@ p, h1, ul { margin: 0; padding: 0; }
   .roomhead { top: calc(var(--pad) + 50px); }
   .roomcta { top: auto; right: var(--pad); left: auto; bottom: calc(var(--pad) + 54px); flex-direction: column; align-items: stretch; width: min(40vw, 170px); }
   .roomcta .btn { padding: 9px 10px; font-size: 13px; white-space: normal; text-align: center; line-height: 1.2; }
-  .mini { left: var(--pad); bottom: calc(var(--pad) + 54px); width: min(48vw, 210px); padding: 5px; }
+  .mini { left: var(--pad); bottom: calc(var(--pad) + 54px); width: 104px; padding: 4px; cursor: pointer; }
+  .mini:not(.big) .mini-zoom { right: -8px; top: -8px; width: 26px; height: 26px; font-size: 13px; box-shadow: var(--shadow); }
+  .mini:not(.big) .plan-svg .dot:not(.on), .mini:not(.big) .plan-svg .hit { display: none; }
   .step-btn { top: 44%; width: 40px; height: 40px; font-size: 22px; }
   .step-btn.prev { right: auto; left: var(--pad); }
   .coach { border-radius: 14px; font-size: 13.5px; }

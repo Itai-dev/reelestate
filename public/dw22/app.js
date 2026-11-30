@@ -476,7 +476,11 @@
     tell("enter", { id: f.id });
   }
   $("spaces").onclick = (e) => { const b = e.target.closest("button"); if (b) goSpace(order.indexOf(b.dataset.n)); };
-  const planClick = (e) => { const n = e.target.dataset && e.target.dataset.n; if (n) { goSpace(order.indexOf(n)); bigPlan(false); } };
+  const small = matchMedia("(max-width: 640px)");
+  const planClick = (e) => {
+    if (small.matches && e.currentTarget.id === "miniPlan" && !mini.classList.contains("big")) return bigPlan(true); // thumbnail: open first
+    const n = e.target.dataset && e.target.dataset.n; if (n) { goSpace(order.indexOf(n)); bigPlan(false); }
+  };
   $("miniPlan").onclick = planClick; $("bigPlan").onclick = planClick;
   function bigPlan(on) {
     mini.classList.toggle("big", on);
