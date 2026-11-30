@@ -4,6 +4,7 @@
 import { coverRect } from "./image";
 import { MOTIONS, type MotionId } from "./presets";
 import { gradeFilter, gradeWash, inkOn, luminance, type Grade } from "./brand";
+import { makeT, type Lang, type T } from "./i18n";
 
 export type ReelClip = {
   photo: HTMLCanvasElement; // the photo, already cropped to the output frame
@@ -40,6 +41,7 @@ export type ReelSpec = {
   look?: ReelLook;
   textStyle?: "bold" | "calm";
   stills?: boolean; // draw photos unmoved, for image ads
+  lang?: Lang; // language of the text the reel draws itself, and the side text starts from (default "he")
 };
 
 export const FONT_DISPLAY = '"Bellefair", "Frank Ruhl Libre", serif';
@@ -70,6 +72,8 @@ export class Reel {
   private accent: string;
   private filter: string | null;
   private wash: string | null;
+  private rtl: boolean;
+  private tr: T;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -85,6 +89,8 @@ export class Reel {
     this.accent = spec.look?.accent ?? "#1d1c19";
     this.filter = spec.look?.grade ? gradeFilter(spec.look.grade) : null;
     this.wash = spec.look?.grade ? gradeWash(spec.look.grade) : null;
+    this.rtl = (spec.lang ?? "he") === "he";
+    this.tr = makeT(spec.lang ?? "he");
     let t = 0;
     this.segs = spec.clips.map((clip) => {
       const vd = clip.video && Number.isFinite(clip.video.duration) ? clip.video.duration - 0.08 : Infinity;
@@ -227,8 +233,8 @@ export class Reel {
         ctx.font = `${weight} ${px}px ${font}`;
       }
     }
-    ctx.direction = opts.dir ?? "rtl";
-    ctx.textAlign = opts.align ?? "right";
+    ctx.direction = opts.dir ?? (this.rtl ? "rtl" : "ltr");
+    ctx.textAlign = opts.align ?? (this.rtl ? "right" : "left");
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = opts.color ?? "#fff";
     if (opts.shadow) {
@@ -279,7 +285,7 @@ export class Reel {
   // A block of text on a coloured plate (bold) or with a soft shadow (calm).
   private textBlock(
     lines: string[],
-    opts: { x: number; y: number; px: number; weight: number; font: string; align: "right" | "center"; plate?: string; ink: string; lead?: number },
+    opts: { x: number; y: number; px: number; weight: number; font: string; align: "right" | "left" | "center"; plate?: string; ink: string; lead?: number },
   ) {
     const { ctx, u } = this;
     const lead = opts.lead ?? 1.18;
@@ -291,7 +297,7 @@ export class Reel {
       const w = widths[i];
       const padX = opts.px * 0.42;
       const padY = opts.px * 0.2;
-      const right = opts.align === "right" ? opts.x : opts.x + w / 2;
+      const right = opts.align === "right" ? opts.x : opts.align === "left" ? opts.x + w : opts.x + w / 2;
       if (opts.plate) {
         ctx.fillStyle = opts.plate;
         ctx.beginPath();
@@ -310,7 +316,7 @@ export class Reel {
     return y;
   }
 
-  private logoPlate(right: number, top: number, maxW: number, maxH: number, bg = "rgba(251,249,244,0.94)") {
+  private logoPlate(right: number, top: number, maxW: number, maxH: number, bg = "rgba(251,249,244,0.94)", fromLeft = false) {
     const logo = this.spec.logo;
     if (!logo) return 0;
     const { ctx, u } = this;
@@ -318,6 +324,7 @@ export class Reel {
     const w = logo.width * k;
     const h = logo.height * k;
     const pad = 1.6 * u;
+    if (fromLeft) right += w + pad * 2;
     ctx.fillStyle = bg;
     ctx.beginPath();
     ctx.roundRect(right - w - pad * 2, top, w + pad * 2, h + pad * 2, 1.4 * u);
@@ -344,6 +351,9 @@ export class Reel {
     const sf = this.safe();
     const m = 6 * u;
     const right = W - m;
+    const rtl = this.rtl;
+    const edge = rtl ? right : m;
+    const side = rtl ? "right" : "left";
     const maxW = W - 2 * m;
     const hook = (info.hook || info.name || "").trim();
     const hookEnd = hook ? INTRO_END : 0;
@@ -357,7 +367,7 @@ export class Reel {
 
     if (spec.logo) {
       ctx.globalAlpha = clamp((this.endStart - t) / 0.4);
-      this.logoPlate(right, sf.top, 22 * u, 6 * u);
+      this.logoPlate(edge, sf.top, 22 * u, 6 * u, undefined, !rtl);
       ctx.globalAlpha = 1;
     }
 
@@ -371,19 +381,19 @@ export class Reel {
       const blockH = lines.length * px * (bold ? 1.52 : 1.18);
       const y0 = (bold ? H * 0.5 : H * 0.6) - blockH / 2 + px + lift;
       const y = this.textBlock(lines, {
-        x: bold ? right : W / 2,
+        x: bold ? edge : W / 2,
         y: y0,
         px,
         weight: bold ? 700 : 500,
         font: this.fDisplay,
-        align: bold ? "right" : "center",
+        align: bold ? side : "center",
         plate: bold ? accent : undefined,
         ink: bold ? plateInk : "#ffffff",
       });
       if (info.location) {
-        this.text(info.location, bold ? right : W / 2, y + 1.2 * u, 3.8 * u, {
+        this.text(info.location, bold ? edge : W / 2, y + 1.2 * u, 3.8 * u, {
           weight: 500,
-          align: bold ? "right" : "center",
+          align: bold ? side : "center",
           color: "rgba(255,255,255,0.95)",
           shadow: true,
         });
@@ -395,7 +405,7 @@ export class Reel {
     const onScreen = this.active(t).filter((a) => a.seg.clip.render);
     if (onScreen.length) {
       ctx.globalAlpha = Math.max(...onScreen.map((a) => a.alpha));
-      this.text("הדמיה להמחשה בלבד", right, sf.top + (spec.logo ? 13 : 3) * u, 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
+      this.text(this.tr("הדמיה להמחשה בלבד", "Render for illustration only"), edge, sf.top + (spec.logo ? 13 : 3) * u, 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
       ctx.globalAlpha = 1;
     }
 
@@ -416,15 +426,15 @@ export class Reel {
         const y0 = sf.bottom - blockH + px;
         if (!bold) {
           ctx.fillStyle = accent;
-          ctx.fillRect(right - 7 * u, y0 - px - 2.4 * u, 7 * u, Math.max(3, 0.45 * u));
+          ctx.fillRect(rtl ? right - 7 * u : m, y0 - px - 2.4 * u, 7 * u, Math.max(3, 0.45 * u));
         }
         this.textBlock(lines, {
-          x: right + slide,
+          x: rtl ? right + slide : m - slide,
           y: y0,
           px,
           weight: bold ? 700 : 500,
           font: this.fDisplay,
-          align: "right",
+          align: side,
           plate: bold ? "rgba(251,249,244,0.96)" : undefined,
           ink: bold ? "#17181b" : "#ffffff",
         });
@@ -444,11 +454,13 @@ export class Reel {
     const py = (H - paneH) / 2;
     const rightX = W - m - paneW; // before: the photo (read first in RTL)
     const leftX = m; // after: the video
+    const photoX = this.rtl ? rightX : leftX;
+    const videoX = this.rtl ? leftX : rightX;
 
     for (const a of this.active(t)) {
       ctx.globalAlpha = a.alpha;
-      this.drawMedia(a.seg, a.local, rightX, py, paneW, paneH, true);
-      this.drawMedia(a.seg, a.local, leftX, py, paneW, paneH);
+      this.drawMedia(a.seg, a.local, photoX, py, paneW, paneH, true);
+      this.drawMedia(a.seg, a.local, videoX, py, paneW, paneH);
     }
     ctx.globalAlpha = 1;
 
@@ -464,8 +476,8 @@ export class Reel {
       ctx.fill();
       this.text(label, cx, y + h * 0.68, 3 * u, { weight: 600, color: "#111", align: "center" });
     };
-    pill("התמונה", rightX + paneW / 2);
-    pill("הסרטון", leftX + paneW / 2);
+    pill(this.tr("התמונה", "Photo"), photoX + paneW / 2);
+    pill(this.tr("הסרטון", "Video"), videoX + paneW / 2);
 
     const info = spec.info;
     if (info.name) this.text(info.name, W / 2, py - 14 * u, 6.6 * u, { font: this.fDisplay, align: "center", maxW: W - 10 * u });
@@ -788,7 +800,8 @@ export function canRecord() {
 export type Still = { kind: "cover" | "space" | "end"; label: string; t: number };
 
 export function stillTimes(reel: Reel): Still[] {
-  const out: Still[] = [{ kind: "cover", label: "פתיחה", t: Math.min(1.8, reel.endStart - 0.2) }];
+  const tr = makeT(reel.spec.lang ?? "he");
+  const out: Still[] = [{ kind: "cover", label: tr("פתיחה", "Cover"), t: Math.min(1.8, reel.endStart - 0.2) }];
   reel.segs.forEach((seg, i) => {
     if (!(seg.clip.caption || seg.clip.label)) return;
     const from = i === 0 ? Math.max(seg.start + 0.45, INTRO_END + 0.05) : seg.start + 0.45;
@@ -796,6 +809,6 @@ export function stillTimes(reel: Reel): Still[] {
     if (to - from < 0.7) return;
     out.push({ kind: "space", label: seg.clip.caption || seg.clip.label, t: (from + to) / 2 });
   });
-  out.push({ kind: "end", label: "סיום", t: reel.total - 0.05 });
+  out.push({ kind: "end", label: tr("סיום", "End card"), t: reel.total - 0.05 });
   return out;
 }

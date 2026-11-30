@@ -4,10 +4,12 @@ import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { refreshMe } from "@/components/SiteNav";
+import { useT } from "@/components/Lang";
 
 type Payment = { status: "pending" | "paid" | "failed"; kind: string; credits: number };
 
 function Waiting() {
+  const t = useT();
   const p = useSearchParams().get("p") ?? "";
   const [pay, setPay] = useState<Payment | null>(null);
   const [tries, setTries] = useState(0);
@@ -29,30 +31,42 @@ function Waiting() {
   if (pay?.status === "paid")
     return (
       <>
-        <h1>התשלום התקבל</h1>
-        <p>{pay.credits} קרדיטים נוספו לחשבון. קבלה תישלח אליכם במייל מ-Grow.</p>
+        <h1>{t("התשלום התקבל", "Payment received")}</h1>
+        <p>
+          {t(
+            `${pay.credits} קרדיטים נוספו לחשבון. קבלה תישלח אליכם במייל מ-Grow.`,
+            `${pay.credits} credits were added to your account. Grow will email you a receipt.`,
+          )}
+        </p>
         <Link className="btn btn-primary" href="/studio">
-          לסטודיו
+          {t("לסטודיו", "Go to the studio")}
         </Link>
       </>
     );
   if (pay?.status === "failed")
     return (
       <>
-        <h1>התשלום לא עבר</h1>
-        <p>לא חויבתם. אפשר לנסות שוב עם כרטיס אחר.</p>
+        <h1>{t("התשלום לא עבר", "The payment didn't go through")}</h1>
+        <p>{t("לא חויבתם. אפשר לנסות שוב עם כרטיס אחר.", "You were not charged. You can try again with another card.")}</p>
         <Link className="btn btn-primary" href="/pricing">
-          חזרה למחירים
+          {t("חזרה למחירים", "Back to pricing")}
         </Link>
       </>
     );
   return (
     <>
-      <h1>מאשרים את התשלום…</h1>
-      <p>{tries > 40 ? "זה לוקח יותר מהרגיל. הקרדיטים יופיעו בחשבון ברגע שהאישור יגיע." : "זה לוקח כמה שניות."}</p>
+      <h1>{t("מאשרים את התשלום…", "Confirming your payment…")}</h1>
+      <p>
+        {tries > 40
+          ? t(
+              "זה לוקח יותר מהרגיל. הקרדיטים יופיעו בחשבון ברגע שהאישור יגיע.",
+              "This is taking longer than usual. The credits will appear in your account as soon as the confirmation arrives.",
+            )
+          : t("זה לוקח כמה שניות.", "This takes a few seconds.")}
+      </p>
       {tries > 40 && (
         <Link className="btn btn-outline" href="/account">
-          לחשבון
+          {t("לחשבון", "Go to your account")}
         </Link>
       )}
     </>

@@ -3,20 +3,26 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { authConfigured, currentUser, ensureProfile } from "@/lib/supabase";
 import { CREDITS_PER_REEL, ils, product } from "@/lib/plans";
+import { getT, getLang } from "@/lib/i18n-server";
 import CheckoutForm from "./CheckoutForm";
 
-export const metadata: Metadata = { title: "תשלום — Reel Estate" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("תשלום — Reel Estate", "Checkout — Reel Estate") };
+}
 export const dynamic = "force-dynamic";
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ product?: string }> }) {
   const sp = await searchParams;
-  const item = product(sp.product ?? "");
+  const lang = await getLang();
+  const t = await getT();
+  const item = product(sp.product ?? "", lang);
   if (!item) redirect("/pricing");
   if (!authConfigured()) {
     return (
       <main className="page narrow">
-        <h1>התשלום עוד לא פתוח</h1>
-        <p>החשבונות עוד לא מחוברים בשרת.</p>
+        <h1>{t("התשלום עוד לא פתוח", "Checkout isn't open yet")}</h1>
+        <p>{t("החשבונות עוד לא מחוברים בשרת.", "Accounts aren't connected on the server yet.")}</p>
       </main>
     );
   }
@@ -30,13 +36,20 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
         <h1>{item.name}</h1>
         <p>
           {item.kind === "subscription"
-            ? `${ils(item.price)} לחודש, ${item.credits} קרדיטים בכל חודש (כ-${Math.floor(item.credits / CREDITS_PER_REEL)} Reels). מבטלים מתי שרוצים.`
-            : `${ils(item.price)} בתשלום אחד, ${item.credits} קרדיטים שלא פגים.`}
+            ? t(
+                `${ils(item.price)} לחודש, ${item.credits} קרדיטים בכל חודש (כ-${Math.floor(item.credits / CREDITS_PER_REEL)} Reels). מבטלים מתי שרוצים.`,
+                `${ils(item.price)} a month, ${item.credits} credits every month (about ${Math.floor(item.credits / CREDITS_PER_REEL)} Reels). Cancel any time.`,
+              )
+            : t(
+                `${ils(item.price)} בתשלום אחד, ${item.credits} קרדיטים שלא פגים.`,
+                `${ils(item.price)} in a single payment, ${item.credits} credits that never expire.`,
+              )}
         </p>
       </header>
       <CheckoutForm productId={item.id} defaultName={profile.full_name ?? ""} defaultPhone={profile.phone ?? ""} />
       <p className="fine">
-        בלחיצה עוברים לעמוד התשלום המאובטח של Grow. ההזמנה כפופה ל<Link href="/terms">תנאי השימוש</Link>.
+        {t("בלחיצה עוברים לעמוד התשלום המאובטח של Grow. ההזמנה כפופה ל", "Clicking takes you to Grow's secure payment page. Your order is subject to the ")}
+        <Link href="/terms">{t("תנאי השימוש", "Terms of Use")}</Link>.
       </p>
     </main>
   );

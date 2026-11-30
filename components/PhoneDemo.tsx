@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { IconFacade, IconInterior, IconOutdoor, IconSpark } from "./Icons";
+import { useT } from "@/components/Lang";
+import type { T } from "@/lib/i18n";
 
 // The hero phone: a photo from the camera roll drops into the studio,
 // the studio works on it, and it comes back as a video. Loops while on screen.
@@ -9,9 +11,11 @@ type Phase = "drop" | "photo" | "work" | "video";
 
 const TIMES: Record<Exclude<Phase, "video">, number> = { drop: 1400, photo: 1700, work: 2600 };
 const NEXT: Record<Exclude<Phase, "video">, Phase> = { drop: "photo", photo: "work", work: "video" };
-const WORK_LINES = ["לומד את עומק החלל", "בוחר תנועת מצלמה", "מוסיף אור טבעי"];
+const workLines = (t: T) => [t("לומד את עומק החלל", "Learning the depth of the space"), t("בוחר תנועת מצלמה", "Choosing a camera move"), t("מוסיף אור טבעי", "Adding natural light")];
 
 export default function PhoneDemo({ photo, video }: { photo: string; video: string }) {
+  const t = useT();
+  const lines = workLines(t);
   const [phase, setPhase] = useState<Phase>("drop");
   const [visible, setVisible] = useState(false);
   const [line, setLine] = useState(0);
@@ -52,9 +56,9 @@ export default function PhoneDemo({ photo, video }: { photo: string; video: stri
   useEffect(() => {
     if (phase !== "work") return;
     setLine(0);
-    const t = setInterval(() => setLine((l) => (l + 1) % WORK_LINES.length), 850);
+    const t = setInterval(() => setLine((l) => (l + 1) % lines.length), 850);
     return () => clearInterval(t);
-  }, [phase]);
+  }, [phase, lines.length]);
 
   // desktop: the phone leans toward the pointer
   const tilt = useRef<HTMLDivElement>(null);
@@ -96,9 +100,9 @@ export default function PhoneDemo({ photo, video }: { photo: string; video: stri
             <IconInterior />
             <IconOutdoor />
           </span>
-          <b>גוררים לכאן תמונות של הנכס</b>
+          <b>{t("גוררים לכאן תמונות של הנכס", "Drag property photos here")}</b>
         </div>
-        <img className="pd-photo" src={photo} alt="תמונת מטבח שצולמה בטלפון" />
+        <img className="pd-photo" src={photo} alt={t("תמונת מטבח שצולמה בטלפון", "A kitchen photo taken on a phone")} />
         <video
           ref={vid}
           className="pd-video"
@@ -107,17 +111,17 @@ export default function PhoneDemo({ photo, video }: { photo: string; video: stri
           playsInline
           preload="metadata"
           onEnded={() => setTimeout(() => setPhase("drop"), 1200)}
-          aria-label="הסרטון שנוצר מהתמונה"
+          aria-label={t("הסרטון שנוצר מהתמונה", "The video created from the photo")}
         />
         <div className="pd-work" aria-hidden>
           <span className="pd-sweep" />
           <span className="pd-status">
             <IconSpark />
-            {WORK_LINES[line]}
+            {lines[line]}
           </span>
         </div>
         <span className="pd-chip" aria-hidden>
-          {phase === "video" ? "הסרטון" : "התמונה"}
+          {phase === "video" ? t("הסרטון", "Video") : t("התמונה", "Photo")}
         </span>
         <span className="pd-glare" aria-hidden />
       </div>

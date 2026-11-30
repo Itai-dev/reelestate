@@ -4,8 +4,12 @@ import LoginForm from "./LoginForm";
 import { GoogleButton } from "@/components/Studio";
 import AuthReel from "@/components/AuthReel";
 import Logo from "@/components/Logo";
+import { getT } from "@/lib/i18n-server";
 
-export const metadata: Metadata = { title: "התחברות — Reel Estate" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("התחברות — Reel Estate", "Sign in — Reel Estate") };
+}
 
 const clip = (ts: string, id: string) => `/showcase/hf_${ts}_${id}.mp4`;
 const CLIPS = [
@@ -16,23 +20,32 @@ const CLIPS = [
 ];
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
+  const t = await getT();
   const sp = await searchParams;
   const next = sp.next && sp.next.startsWith("/") && !sp.next.startsWith("//") ? sp.next : "/projects";
   return (
     <main className="auth">
       <section className="auth-form">
-        <Link href="/" className="auth-logo" aria-label="Reel Estate, לעמוד הבית">
+        <Link href="/" className="auth-logo" aria-label={t("Reel Estate, לעמוד הבית", "Reel Estate, home page")}>
           <Logo size={30} />
         </Link>
         <div className="auth-body">
-          <h1>התחברות</h1>
-          <p>ההרשמה קורית בהתחברות הראשונה. הפרויקטים נשמרים בחשבון ונפתחים מכל מכשיר.</p>
-          {sp.error && <p className="error-inline">הקישור לא עבד או שפג תוקפו. שלחו קישור חדש.</p>}
+          <h1>{t("התחברות", "Sign in")}</h1>
+          <p>
+            {t(
+              "ההרשמה קורית בהתחברות הראשונה. הפרויקטים נשמרים בחשבון ונפתחים מכל מכשיר.",
+              "Your account is created the first time you sign in. Projects are saved to your account and open on any device.",
+            )}
+          </p>
+          {sp.error && <p className="error-inline">{t("הקישור לא עבד או שפג תוקפו. שלחו קישור חדש.", "The link didn't work or has expired. Send a new one.")}</p>}
           <GoogleButton next={next} />
-          <p className="or">או עם קישור למייל</p>
+          <p className="or">{t("או עם קישור למייל", "or with an email link")}</p>
           <LoginForm next={next} />
           <p className="auth-fine">
-            בהתחברות אתם מסכימים ל<Link href="/terms">תנאי השימוש</Link> ול<Link href="/privacy">מדיניות הפרטיות</Link>.
+            {t("בהתחברות אתם מסכימים ל", "By signing in you agree to the ")}
+            <Link href="/terms">{t("תנאי השימוש", "Terms of Use")}</Link>
+            {t(" ול", " and the ")}
+            <Link href="/privacy">{t("מדיניות הפרטיות", "Privacy Policy")}</Link>.
           </p>
         </div>
       </section>

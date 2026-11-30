@@ -8,6 +8,8 @@ import { statusLine } from "./ShotCard";
 import { IconArrow, IconTrash } from "./Icons";
 import { promptOf, type Shot } from "./types";
 import Thinking from "./Thinking";
+import { useLang, useT } from "@/components/Lang";
+import { label, type T } from "@/lib/i18n";
 
 type Props = {
   open: boolean;
@@ -31,18 +33,19 @@ type Props = {
   onClose: () => void;
 };
 
-const QUICK: { label: string; prompt: string }[] = [
-  { label: "שעת זהב", prompt: "Relight the scene to golden-hour sunset: warm, low sunlight through the windows and a warm sky." },
-  { label: "ערב, אורות דולקים", prompt: "Make it blue-hour evening: dusky sky outside and warm interior lights turned on." },
-  { label: "שמיים כחולים", prompt: "Make the sky outside a clear bright blue with a few soft clouds." },
-  { label: "בלי בלגן", prompt: "Remove clutter and small loose items from surfaces so the space looks clean and staged." },
-  { label: "יותר צמחייה", prompt: "Add a few lush green potted plants that suit the space." },
+const quick = (t: T): { label: string; prompt: string }[] => [
+  { label: t("שעת זהב", "Golden hour"), prompt: "Relight the scene to golden-hour sunset: warm, low sunlight through the windows and a warm sky." },
+  { label: t("ערב, אורות דולקים", "Evening, lights on"), prompt: "Make it blue-hour evening: dusky sky outside and warm interior lights turned on." },
+  { label: t("שמיים כחולים", "Blue sky"), prompt: "Make the sky outside a clear bright blue with a few soft clouds." },
+  { label: t("בלי בלגן", "No clutter"), prompt: "Remove clutter and small loose items from surfaces so the space looks clean and staged." },
+  { label: t("יותר צמחייה", "More greenery"), prompt: "Add a few lush green potted plants that suit the space." },
 ];
 
 export default function ShotSheet(p: Props) {
   const [view, setView] = useState<"video" | "frame">("video");
+  const t = useT();
   return (
-    <Sheet open={p.open} onClose={p.onClose} title={`צילום ${p.index + 1}`} wide>
+    <Sheet open={p.open} onClose={p.onClose} title={t(`צילום ${p.index + 1}`, `Shot ${p.index + 1}`)} wide>
       <Body {...p} view={view} setView={setView} />
     </Sheet>
   );
@@ -50,6 +53,8 @@ export default function ShotSheet(p: Props) {
 
 function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "frame") => void }) {
   const { shot } = p;
+  const t = useT();
+  const lang = useLang();
   const src = p.vid ?? shot.videoUrl;
   const showVideo = Boolean(src) && shot.status === "done" && p.view === "video";
   const busy = shot.status === "preparing" || shot.status === "queued" || shot.status === "rendering";
@@ -63,32 +68,32 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
           <Frame shot={shot} aspect={p.aspect} img={p.img} onFocus={(fx, fy) => p.onChange({ fx, fy })} />
         )}
         {src && shot.status === "done" ? (
-          <div className="pills" role="tablist" aria-label="תצוגה">
+          <div className="pills" role="tablist" aria-label={t("תצוגה", "View")}>
             <button role="tab" aria-selected={p.view === "video"} onClick={() => p.setView("video")}>
-              וידאו
+              {t("וידאו", "Video")}
             </button>
             <button role="tab" aria-selected={p.view === "frame"} onClick={() => p.setView("frame")}>
-              מסגור
+              {t("מסגור", "Framing")}
             </button>
           </div>
         ) : (
-          <p className="hint">גררו על התמונה כדי לבחור מה ייכנס לפריים</p>
+          <p className="hint">{t("גררו על התמונה כדי לבחור מה ייכנס לפריים", "Drag on the photo to choose what's in the frame")}</p>
         )}
       </div>
 
       <div className="ed-controls">
         {(shot.versions?.length ?? 0) > 1 && (
-          <div className="versions" aria-label="גרסאות של הקליפ">
+          <div className="versions" aria-label={t("גרסאות של הקליפ", "Clip versions")}>
             {shot.versions!.map((v, i) => (
               <button key={v.url} type="button" className="chip" aria-pressed={shot.videoUrl === v.url} onClick={() => p.onPickVersion(v.url)} disabled={busy}>
-                {i === 0 ? "מקור" : v.label}
+                {i === 0 ? t("מקור", "Original") : v.label}
               </button>
             ))}
           </div>
         )}
 
         <section className="ed-group" aria-labelledby="ed-room">
-          <h3 id="ed-room">איזה חלל זה</h3>
+          <h3 id="ed-room">{t("איזה חלל זה", "Which space is this")}</h3>
           <div className="chips">
             {ROOMS.map((r) => (
               <button
@@ -98,30 +103,30 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
                 aria-pressed={shot.room === r.id}
                 onClick={() => p.onChange({ room: r.id, motion: r.motion })}
               >
-                {r.he}
+                {label(lang, r)}
               </button>
             ))}
           </div>
         </section>
 
         <section className="ed-group" aria-labelledby="ed-motion">
-          <h3 id="ed-motion">תנועת מצלמה</h3>
+          <h3 id="ed-motion">{t("תנועת מצלמה", "Camera motion")}</h3>
           <div className="chips">
             {(Object.keys(MOTIONS) as MotionId[]).map((m) => (
               <button key={m} type="button" className="chip" aria-pressed={shot.motion === m} onClick={() => p.onChange({ motion: m })}>
-                {MOTIONS[m].he}
+                {label(lang, MOTIONS[m])}
               </button>
             ))}
           </div>
         </section>
 
         <section className="ed-group" aria-labelledby="ed-light">
-          <h3 id="ed-light">אור</h3>
+          <h3 id="ed-light">{t("אור", "Light")}</h3>
           <div className="lights">
             {(Object.keys(LIGHTS) as LightId[]).map((l) => (
               <button key={l} type="button" className="light" aria-pressed={shot.light === l} onClick={() => p.onChange({ light: l })}>
                 <span className="sky" style={{ background: `linear-gradient(180deg, ${LIGHTS[l].sky[0]}, ${LIGHTS[l].sky[1]})` }} />
-                {LIGHTS[l].he}
+                {label(lang, LIGHTS[l])}
               </button>
             ))}
           </div>
@@ -129,20 +134,20 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
 
         <label className="toggle">
           <span>
-            <b>תנועה עדינה בחלל</b>
-            <small>וילונות וצמחים זזים ברוח</small>
+            <b>{t("תנועה עדינה בחלל", "Subtle motion in the space")}</b>
+            <small>{t("וילונות וצמחים זזים ברוח", "Curtains and plants move in the breeze")}</small>
           </span>
           <input type="checkbox" role="switch" checked={shot.life} onChange={(e) => p.onChange({ life: e.target.checked })} />
         </label>
 
         <details className="prompt">
-          <summary>ההנחיה המלאה (למתקדמים){shot.customPrompt ? " (נערך ידנית)" : ""}</summary>
+          <summary>{t("ההנחיה המלאה (למתקדמים)", "Full prompt (advanced)")}{shot.customPrompt ? t(" (נערך ידנית)", " (edited manually)") : ""}</summary>
           <textarea dir="ltr" rows={5} value={promptOf(shot, p.style)} onChange={(e) => p.onChange({ customPrompt: e.target.value })} />
           <div className="prompt-foot">
-            <span>באנגלית עובד הכי טוב.</span>
+            <span>{t("באנגלית עובד הכי טוב.", "English works best.")}</span>
             {shot.customPrompt && (
               <button type="button" className="link" onClick={() => p.onChange({ customPrompt: undefined })}>
-                חזרה לפרומפט האוטומטי
+                {t("חזרה לפרומפט האוטומטי", "Back to the automatic prompt")}
               </button>
             )}
           </div>
@@ -152,26 +157,26 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
           {busy && <span className="spinner" aria-hidden />}
           <span>
             <b>{statusLine(shot, p.stale, p.live)}</b>
-            {shot.status === "rendering" && <small>לוקח בין דקה לחמש דקות, לפי האיכות.</small>}
+            {shot.status === "rendering" && <small>{t("לוקח בין דקה לחמש דקות, לפי האיכות.", "Takes one to five minutes, depending on quality.")}</small>}
             {shot.status === "error" && shot.error && <small>{shot.error}</small>}
-            {p.stale && <small>הווידאו נוצר לפני השינוי האחרון.</small>}
+            {p.stale && <small>{t("הווידאו נוצר לפני השינוי האחרון.", "The video was created before the latest change.")}</small>}
           </span>
           {p.canGenerate && !busy && (
             <button type="button" className="btn btn-dark btn-small" onClick={p.onGenerate}>
-              {shot.status === "done" ? "יצירה מחדש" : shot.status === "error" ? "ניסיון נוסף" : "יצירת וידאו לחלל"}
+              {shot.status === "done" ? t("יצירה מחדש", "Regenerate") : shot.status === "error" ? t("ניסיון נוסף", "Try again") : t("יצירת וידאו לחלל", "Create video for this space")}
             </button>
           )}
         </div>
 
         <div className="ed-tools">
           <button type="button" className="btn btn-quiet btn-small" onClick={() => p.onMove(-1)} disabled={p.index === 0}>
-            <IconArrow className="flip" /> מוקדם יותר
+            <IconArrow className="flip" /> {t("מוקדם יותר", "Earlier")}
           </button>
           <button type="button" className="btn btn-quiet btn-small" onClick={() => p.onMove(1)} disabled={p.index === p.count - 1}>
-            <IconArrow /> מאוחר יותר
+            <IconArrow /> {t("מאוחר יותר", "Later")}
           </button>
           <button type="button" className="btn btn-quiet btn-small is-danger" onClick={p.onRemove}>
-            <IconTrash /> מחיקה
+            <IconTrash /> {t("מחיקה", "Delete")}
           </button>
         </div>
       </div>
@@ -220,6 +225,7 @@ function Frame(p: { shot: Shot; aspect: Aspect; img: string; onFocus: (fx: numbe
 
 function EditBox(p: { shot: Shot; busy: boolean; cost: string; onEdit: (prompt: string, label: string) => void; onPick: (url: string) => void }) {
   const [text, setText] = useState("");
+  const t = useT();
   const { shot } = p;
   const send = (prompt: string, label: string) => {
     if (!prompt.trim() || p.busy) return;
@@ -228,16 +234,16 @@ function EditBox(p: { shot: Shot; busy: boolean; cost: string; onEdit: (prompt: 
   };
   return (
     <section className="editbox" aria-labelledby="ed-edit">
-      <h3 id="ed-edit">שינוי בקליפ</h3>
-      <p className="fine">כותבים מה לשנות, והקליפ נערך בלי לאבד את התנועה. {p.cost} לכל שינוי, וכל הגרסאות נשמרות.</p>
+      <h3 id="ed-edit">{t("שינוי בקליפ", "Edit the clip")}</h3>
+      <p className="fine">{t(`כותבים מה לשנות, והקליפ נערך בלי לאבד את התנועה. ${p.cost} לכל שינוי, וכל הגרסאות נשמרות.`, `Describe what to change and the clip is edited without losing its motion. ${p.cost} per change, and every version is kept.`)}</p>
       {p.busy ? (
         <Thinking
-          lines={[`מבצע: ${shot.editLabel ?? "שינוי"}`, "שומר על הקירות, הנוף ותנועת המצלמה", "בדרך כלל פחות מדקה"]}
+          lines={[t(`מבצע: ${shot.editLabel ?? "שינוי"}`, `Applying: ${shot.editLabel ?? "change"}`), t("שומר על הקירות, הנוף ותנועת המצלמה", "Keeping the walls, the view and the camera motion"), t("בדרך כלל פחות מדקה", "Usually under a minute")]}
         />
       ) : (
         <>
           <div className="chips">
-            {QUICK.map((q) => (
+            {quick(t).map((q) => (
               <button key={q.label} type="button" className="chip" onClick={() => send(q.prompt, q.label)}>
                 {q.label}
               </button>
@@ -250,19 +256,19 @@ function EditBox(p: { shot: Shot; busy: boolean; cost: string; onEdit: (prompt: 
               send(text, text.slice(0, 24));
             }}
           >
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="למשל: תחליף את הספה לספה ירוקה" aria-label="מה לשנות" />
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("למשל: תחליף את הספה לספה ירוקה", "e.g. swap the sofa for a green one")} aria-label={t("מה לשנות", "What to change")} />
             <button type="submit" className="btn btn-dark btn-small" disabled={!text.trim()}>
-              שינוי
+              {t("שינוי", "Apply")}
             </button>
           </form>
         </>
       )}
       {shot.editError && <p className="error-inline">{shot.editError}</p>}
       {(shot.versions?.length ?? 0) > 1 && (
-        <div className="versions" aria-label="גרסאות">
+        <div className="versions" aria-label={t("גרסאות", "Versions")}>
           {shot.versions!.map((v, i) => (
             <button key={v.url} type="button" className="chip" aria-pressed={shot.videoUrl === v.url} onClick={() => p.onPick(v.url)} disabled={p.busy}>
-              {i === 0 ? "מקור" : v.label}
+              {i === 0 ? t("מקור", "Original") : v.label}
             </button>
           ))}
         </div>

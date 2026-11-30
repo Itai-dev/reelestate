@@ -6,6 +6,8 @@ import { cropToFrame, decode } from "@/lib/image";
 import { FONT_DISPLAY, FONT_UI, Reel, ReelPlayer, canRecord, type ReelClip } from "@/lib/reel";
 import type { Info, Media, Settings, Shot } from "./types";
 import { fontStack, loadBrandFonts, type Brand } from "@/lib/brand";
+import { useLang, useT } from "@/components/Lang";
+import { label } from "@/lib/i18n";
 
 type Props = {
   shots: Shot[];
@@ -38,6 +40,8 @@ function waitForVideo(v: HTMLVideoElement, ms = 10000) {
 }
 
 export default function PlayerSheet(p: Props) {
+  const tr = useT();
+  const lang = useLang();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<ReelPlayer | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
@@ -86,7 +90,7 @@ export default function PlayerSheet(p: Props) {
             await waitForVideo(video);
             if (video.readyState < 2) video = undefined;
           }
-          clips.push({ photo: canvas, video, motion: s.motion, label: s.room === "other" ? "" : roomById(s.room).he, caption: s.caption, render: s.render });
+          clips.push({ photo: canvas, video, motion: s.motion, label: s.room === "other" ? "" : label(lang, roomById(s.room)), caption: s.caption, render: s.render });
         }
         const logo = p.logo ? await decode(p.logo).catch(() => undefined) : undefined;
         if (cancelled || !canvasRef.current) return;
@@ -101,6 +105,7 @@ export default function PlayerSheet(p: Props) {
           clipSeconds: PACES[p.settings.pace].seconds,
           look,
           textStyle: p.settings.textStyle ?? "bold",
+          lang,
         });
         player = new ReelPlayer(reel, p.musicUrl);
         player.onTime = (x) => setT(x);
@@ -173,11 +178,11 @@ export default function PlayerSheet(p: Props) {
     navigator.canShare?.({ files: [new File([file.blob], file.name, { type: file.blob.type })] });
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-label="ה-⁠Reel">
+    <div className="sheet" role="dialog" aria-modal="true" aria-label={tr("ה-⁠Reel", "Your Reel")}>
       <header className="sheet-head">
-        <h2>ה-⁠Reel</h2>
+        <h2>{tr("ה-⁠Reel", "Your Reel")}</h2>
         <button type="button" className="btn btn-onDark" onClick={p.onClose} disabled={phase === "recording"}>
-          סגירה
+          {tr("סגירה", "Close")}
         </button>
       </header>
 
@@ -187,25 +192,25 @@ export default function PlayerSheet(p: Props) {
           className="stage-canvas"
           onClick={phase === "ready" || phase === "done" ? toggle : undefined}
         />
-        {phase === "loading" && <p className="stage-note">מכין את ה-⁠Reel…</p>}
+        {phase === "loading" && <p className="stage-note">{tr("מכין את ה-⁠Reel…", "Preparing your Reel…")}</p>}
       </div>
 
       <div className="sheet-controls">
         {phase === "error" ? (
-          <p className="error-text">משהו נכשל בהכנת הסרטון: {error}</p>
+          <p className="error-text">{tr(`משהו נכשל בהכנת הסרטון: ${error}`, `Something went wrong preparing the video: ${error}`)}</p>
         ) : phase === "recording" ? (
           <div className="recording">
-            <div className="progress" aria-label="התקדמות הייצוא">
+            <div className="progress" aria-label={tr("התקדמות הייצוא", "Export progress")}>
               <span style={{ width: `${total ? (t / total) * 100 : 0}%` }} />
             </div>
             <p>
-              מקליט את ה-⁠Reel בזמן אמת ({fmt(t)} מתוך {fmt(total)}). השאירו את המסך פתוח עד הסוף.
+              {tr(`מקליט את ה-⁠Reel בזמן אמת (${fmt(t)} מתוך ${fmt(total)}). השאירו את המסך פתוח עד הסוף.`, `Recording your Reel in real time (${fmt(t)} of ${fmt(total)}). Keep this screen open until it finishes.`)}
             </p>
           </div>
         ) : (
           <>
             <div className="transport" dir="ltr">
-              <button type="button" className="play" onClick={toggle} disabled={phase === "loading"} aria-label={playing ? "השהיה" : "ניגון"}>
+              <button type="button" className="play" onClick={toggle} disabled={phase === "loading"} aria-label={playing ? tr("השהיה", "Pause") : tr("ניגון", "Play")}>
                 {playing ? (
                   <svg viewBox="0 0 20 20" aria-hidden><rect x="5" y="4" width="3.5" height="12" /><rect x="11.5" y="4" width="3.5" height="12" /></svg>
                 ) : (
@@ -220,7 +225,7 @@ export default function PlayerSheet(p: Props) {
                 value={t}
                 disabled={phase === "loading"}
                 onChange={(e) => playerRef.current?.seek(Number(e.target.value))}
-                aria-label="מיקום ב-⁠Reel"
+                aria-label={tr("מיקום ב-⁠Reel", "Position in the Reel")}
               />
               <span className="time" dir="ltr">
                 {fmt(t)} / {fmt(total)}
@@ -229,30 +234,30 @@ export default function PlayerSheet(p: Props) {
 
             {phase === "done" && file ? (
               <div className="exported">
-                <p>הסרטון מוכן ({file.ext.toUpperCase()}, {(file.blob.size / 1e6).toFixed(1)}MB).</p>
+                <p>{tr(`הסרטון מוכן (${file.ext.toUpperCase()}, ${(file.blob.size / 1e6).toFixed(1)}MB).`, `Your video is ready (${file.ext.toUpperCase()}, ${(file.blob.size / 1e6).toFixed(1)}MB).`)}</p>
                 <div className="exported-actions">
                   <a className="btn btn-primary" href={file.url} download={file.name}>
-                    הורדה
+                    {tr("הורדה", "Download")}
                   </a>
                   {canShare && (
                     <button type="button" className="btn btn-onDark" onClick={share}>
-                      שיתוף או שמירה לגלריה
+                      {tr("שיתוף או שמירה לגלריה", "Share or save to gallery")}
                     </button>
                   )}
                   <button type="button" className="btn btn-onDark" onClick={exportVideo}>
-                    ייצוא מחדש
+                    {tr("ייצוא מחדש", "Export again")}
                   </button>
                 </div>
                 {file.ext === "webm" && (
-                  <p className="fine">הדפדפן הזה מייצא WebM. לקובץ MP4 לאינסטגרם, ייצאו מכרום או מספארי בגרסה עדכנית.</p>
+                  <p className="fine">{tr("הדפדפן הזה מייצא WebM. לקובץ MP4 לאינסטגרם, ייצאו מכרום או מספארי בגרסה עדכנית.", "This browser exports WebM. For an MP4 file for Instagram, export from a recent version of Chrome or Safari.")}</p>
                 )}
               </div>
             ) : (
               <div className="exported-actions">
                 <button type="button" className="btn btn-primary" onClick={exportVideo} disabled={phase !== "ready" || !canRecord()}>
-                  ייצוא סרטון
+                  {tr("ייצוא סרטון", "Export video")}
                 </button>
-                {!canRecord() && <p className="fine">הדפדפן הזה לא תומך בייצוא. נסו כרום או ספארי.</p>}
+                {!canRecord() && <p className="fine">{tr("הדפדפן הזה לא תומך בייצוא. נסו כרום או ספארי.", "This browser doesn't support export. Try Chrome or Safari.")}</p>}
               </div>
             )}
           </>

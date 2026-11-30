@@ -7,6 +7,8 @@ import { cropToFrame, decode } from "@/lib/image";
 import { FONT_DISPLAY, FONT_UI, Reel, stillTimes, type ReelClip } from "@/lib/reel";
 import { fontStack, loadBrandFonts, type Brand } from "@/lib/brand";
 import type { Info, Settings, Shot } from "./types";
+import { useLang, useT } from "@/components/Lang";
+import { label } from "@/lib/i18n";
 
 type Props = {
   open: boolean;
@@ -27,6 +29,8 @@ const slug = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g,
 
 // Branded image ads drawn by the same engine as the video, from the project's photos.
 export default function AdsSheet(p: Props) {
+  const t = useT();
+  const lang = useLang();
   const [aspect, setAspect] = useState<Aspect>("4:5");
   const [ads, setAds] = useState<Ad[] | null>(null);
   const [error, setError] = useState("");
@@ -54,9 +58,9 @@ export default function AdsSheet(p: Props) {
           const blob = p.imageBlob(s.id);
           if (!blob) continue;
           const { canvas } = await cropToFrame(blob, w, h, s.fx, s.fy);
-          clips.push({ photo: canvas, motion: s.motion, label: s.room === "other" ? "" : roomById(s.room).he, caption: s.caption, render: s.render });
+          clips.push({ photo: canvas, motion: s.motion, label: s.room === "other" ? "" : label(lang, roomById(s.room)), caption: s.caption, render: s.render });
         }
-        if (!clips.length) throw new Error("אין עדיין תמונות בפרויקט.");
+        if (!clips.length) throw new Error(t("אין עדיין תמונות בפרויקט.", "The project has no photos yet."));
         const logo = p.logo ? await decode(p.logo).catch(() => undefined) : undefined;
         const canvas = document.createElement("canvas");
         const reel = new Reel(canvas, {
@@ -71,6 +75,7 @@ export default function AdsSheet(p: Props) {
           look,
           textStyle: p.settings.textStyle ?? "bold",
           stills: true,
+          lang,
         });
         const out: Ad[] = [];
         const base = slug(p.info.name || "reel-estate");
@@ -113,25 +118,25 @@ export default function AdsSheet(p: Props) {
     <Sheet
       open={p.open}
       onClose={p.onClose}
-      title="מודעות תמונה"
+      title={t("מודעות תמונה", "Image ads")}
       wide
       footer={
         <button type="button" className="btn btn-primary" onClick={saveAll} disabled={!ads?.length}>
-          שמירת כל המודעות
+          {t("שמירת כל המודעות", "Save all ads")}
         </button>
       }
     >
-      <p className="sheet-lead">אותו מיתוג ואותם טקסטים כמו בסרטון, כתמונות מוכנות לפיד, לסטורי ולמודעות.</p>
-      <div className="seg ads-format" role="group" aria-label="פורמט">
+      <p className="sheet-lead">{t("אותו מיתוג ואותם טקסטים כמו בסרטון, כתמונות מוכנות לפיד, לסטורי ולמודעות.", "The same branding and text as the video, as images ready for the feed, Stories and ads.")}</p>
+      <div className="seg ads-format" role="group" aria-label={t("פורמט", "Format")}>
         {FORMATS.map((a) => (
           <button key={a} type="button" aria-pressed={aspect === a} onClick={() => setAspect(a)}>
             <b dir="ltr">{a}</b>
-            <small>{ASPECTS[a].hint}</small>
+            <small>{lang === "en" ? ASPECTS[a].hintEn : ASPECTS[a].hint}</small>
           </button>
         ))}
       </div>
       {error && <p className="error-inline">{error}</p>}
-      {!ads && !error && <p className="ads-wait">מכין את המודעות…</p>}
+      {!ads && !error && <p className="ads-wait">{t("מכין את המודעות…", "Preparing the ads…")}</p>}
       {ads && (
         <div className={`ads-grid ads-${aspect.replace(":", "x")}`}>
           {ads.map((a) => (
@@ -141,7 +146,7 @@ export default function AdsSheet(p: Props) {
               <figcaption>
                 <span>{a.label}</span>
                 <a href={a.url} download={a.name}>
-                  שמירה
+                  {t("שמירה", "Save")}
                 </a>
               </figcaption>
             </figure>
