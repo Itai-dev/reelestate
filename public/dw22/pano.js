@@ -232,7 +232,7 @@ class PanoView {
         this.invalidate();
     }
     zoom(factor) {
-        this.fov = clamp(this.fov * factor, FOV_MIN, FOV_MAX);
+        this.fov = clamp(this.fov * factor, FOV_MIN, FOV_MAX + this.curve * 12 * RAD); // a curved lens can open wider
         this.limit();
         this.invalidate();
     }
