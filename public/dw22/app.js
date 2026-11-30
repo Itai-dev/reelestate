@@ -46,6 +46,7 @@
   const rings = $("rings");
   const KM_ACROSS = 31.26; // width of the widest map image on the ground
   let z = 0, mapAnim = 0, autoNext = 0;
+  const mpan = { x: 0, y: 0 }; // how far the visitor has moved the map, in screen pixels
 
   rings.setAttribute("viewBox", "0 0 1000 1000");
   rings.innerHTML = [1, 2, 3].map((km) => `<g data-km="${km}"><circle cx="500" cy="500"/><text x="500">${km} km</text></g>`).join("");
@@ -55,9 +56,12 @@
       const sc = Math.pow(4, z - i);
       im.style.transform = `scale(${sc})`;
       im.style.opacity = i === 0 ? 1 : clamp((z - (i - 1)) * 1.7 - 0.2, 0, 1);
-      im.style.visibility = (i < mapImgs.length - 1 && z >= i + 1) || sc < 0.02 ? "hidden" : "visible";
+      // a wider map stays underneath, so moving the map never shows an empty edge
+      im.style.visibility = (i < mapImgs.length - 2 && z >= i + 2) || sc < 0.02 ? "hidden" : "visible";
     });
     const M = mapSq.offsetWidth || 1;
+    mapSq.style.transform = `translate(calc(-50% + ${mpan.x}px), calc(-50% + ${mpan.y}px))`;
+    $("pin").style.transform = `translate(calc(-50% + ${mpan.x}px), calc(-100% + ${mpan.y}px))`;
     rings.querySelectorAll("g").forEach((g) => {
       const r = (g.dataset.km / KM_ACROSS) * 1000 * Math.pow(4, z);
       const c = g.firstChild, t = g.lastChild;
@@ -87,7 +91,7 @@
   function playMap(auto) {
     clearTimeout(autoNext);
     $("replay").hidden = true;
-    z = 0; drawMap();
+    z = 0; mpan.x = mpan.y = 0; drawMap();
     zoomMap(3, 6500, () => {
       $("replay").hidden = false;
       if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 3800);
@@ -99,6 +103,41 @@
     ["Szkoła Podstawowa nr 23", "13 min spacerem"], ["Park Chopina", "13 min rowerem"],
   ].map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join("");
   $("replay").onclick = () => playMap(false);
+
+  // Look around the neighbourhood: drag to move the map, pinch or scroll to zoom. It stays near the building.
+  const mapEl = $("map"), pts = new Map();
+  let mdrag = null;
+  const limitPan = () => {
+    const w = app.clientWidth, h = app.clientHeight; // the DW22 pin always stays on screen
+    mpan.x = clamp(mpan.x, -w * 0.4, w * 0.4); mpan.y = clamp(mpan.y, -h * 0.32, h * 0.32);
+  };
+  const zoomBy = (dz) => {
+    const nz = clamp(z + dz, 0, 3), k = Math.pow(4, nz - z);
+    mpan.x *= k; mpan.y *= k; z = nz; limitPan(); drawMap();
+  };
+  const takeOver = () => { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); $("replay").hidden = false; };
+  mapEl.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("a, button")) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); mapEl.setPointerCapture(e.pointerId);
+    mdrag = { x: e.clientX, y: e.clientY, d: 0 };
+  });
+  mapEl.addEventListener("pointermove", (e) => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    if (pts.size === 2) { // pinch
+      const [a, b] = [...pts.values()], before = Math.hypot(a.x - b.x, a.y - b.y);
+      p.x = e.clientX; p.y = e.clientY;
+      const after = Math.hypot(a.x - b.x, a.y - b.y);
+      if (before && after) { takeOver(); zoomBy(Math.log(after / before) / Math.log(4)); }
+      return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (!mdrag) return;
+    mdrag.d += Math.abs(dx) + Math.abs(dy);
+    if (mdrag.d > 4) { takeOver(); mpan.x += dx; mpan.y += dy; limitPan(); drawMap(); }
+  });
+  const mEnd = (e) => { pts.delete(e.pointerId); if (!pts.size) mdrag = null; };
+  mapEl.addEventListener("pointerup", mEnd); mapEl.addEventListener("pointercancel", mEnd);
+  mapEl.addEventListener("wheel", (e) => { e.preventDefault(); takeOver(); zoomBy(-e.deltaY * 0.0022); }, { passive: false });
   $("toBld").onclick = () => goBld();
   $("intro").addEventListener("pointerdown", () => clearTimeout(autoNext));
 
@@ -603,7 +642,7 @@
   /* ------------------------------------------------------------------- całość */
   document.querySelector(".steps").onclick = (e) => {
     const go = e.target.dataset && e.target.dataset.go; if (!go || go === stage) return;
-    if (go === "map") { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); z = 3; drawMap(); $("replay").hidden = false; setStage("map"); }
+    if (go === "map") { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); z = 3; mpan.x = mpan.y = 0; drawMap(); $("replay").hidden = false; setStage("map"); }
     else if (go === "bld") goBld();
     else if (cur) setStage("room");
   };

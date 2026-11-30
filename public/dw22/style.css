@@ -22,7 +22,8 @@ p, h1, ul { margin: 0; padding: 0; }
 [data-stage="map"] .map, [data-stage="bld"] .bld, [data-stage="room"] .room { opacity: 1; visibility: visible; transition: opacity .7s ease; }
 
 /* ---------- okolica ---------- */
-.map { background: #e8e6e0; }
+.map { background: #e8e6e0; touch-action: none; cursor: grab; }
+.map:active { cursor: grabbing; }
 .map-sq { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .map-sq img { position: absolute; inset: 0; width: 100%; height: 100%; filter: grayscale(.82) contrast(.94) brightness(1.04); will-change: transform, opacity; }
 .rings { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
