@@ -424,6 +424,8 @@
   // 360° rooms: look around freely, and step to the next room through the labels in the picture
   let pv = null, links = [], touchedAt = 0, drift = [];
   const FOV_ROOM = (124 * Math.PI) / 180;
+  // sharper 360° rooms for screens wide enough to show the difference; phones keep the lighter files
+  const HD = innerWidth * (devicePixelRatio || 1) >= 1500;
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
@@ -488,6 +490,8 @@
       if (order[si] !== n || cur.tour.views[n] !== v) { land(); return; }
       pv.setImage(img, first || walked ? 0 : 420);
       pv.lookAt(yaw0, walked ? -0.06 : 0);
+      // large screens swap in the sharper version once it has loaded, keeping the view
+      if (HD) loadPano(`pano/hd/${v.img}.webp`).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => pv.setImage(hd, 0), walked ? 700 : 450); }).catch(() => {});
       if (walked) {
         pv.fov = FOV * 0.8; pv.invalidate(); room.classList.remove("walking");
         tween(620, (t) => 1 - (1 - t) * (1 - t), (t) => { pv.fov = FOV * (0.8 + 0.2 * t); pv.lookAt(yaw0, -0.06 * (1 - t)); }, land);
