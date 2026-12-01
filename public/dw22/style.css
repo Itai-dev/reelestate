@@ -290,3 +290,5 @@ p, h1, ul { margin: 0; padding: 0; }
 .pin::before { content: ""; position: absolute; left: 50%; bottom: -8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--gold); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(20, 18, 12, .4); }
 .pin::after { bottom: -12px; width: 24px; height: 24px; margin-left: -12px; border-width: 3px; animation-duration: 1.8s; }
 @keyframes ping { from { transform: scale(.5); opacity: 1; } to { transform: scale(4.2); opacity: 0; } }
+
+.room.has-pano { background: #0e0d0b; }

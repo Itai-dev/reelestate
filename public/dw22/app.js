@@ -156,6 +156,7 @@
   const N = D.frames.length;
   const frameSrc = (i) => `frames/${String(i + 1).padStart(2, "0")}.webp`;
   const TOP = 0.15, MID = 0.8; // where the developer's 5:4 render sits inside a square frame
+  const BX = 851 / 1600, BY = 688 / 1600; // every frame is centred so the building sits on this point
   const imgs = [], ready = [];
   let fi = 0, sel = null, started = false;
   let pos = 0, aim = 0, praf = 0, moving = false, anim = null; // pos: where the turn is, in frames (fractional while moving)
@@ -179,11 +180,6 @@
     return { area, c };
   }
   const shapes = D.frames.map((fr) => Object.fromEntries(Object.entries(fr).map(([id, d]) => [id, shape(d)])));
-  const mid = D.frames.map((fr) => { // horizontal centre of the building in each frame, from its outlines
-    let lo = Infinity, hi = -Infinity;
-    for (const id in fr) { const p = points(fr[id]); for (let i = 0; i < p.length; i += 2) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } }
-    return lo < hi ? (lo + hi) / 2 : 1000;
-  });
   const bestFrame = (id) => {
     let b = -1, a = 0;
     shapes.forEach((s, i) => { if (s[id] && s[id].area > a) { a = s[id].area; b = i; } });
@@ -284,10 +280,11 @@
     // with extra scenery above and below. A wide screen is covered by the render itself; a tall phone by the whole
     // square, which shows the street and surroundings, unless the visitor zooms in.
     const tall = h > w;
-    const W = tall && !zoomed ? Math.max(w, h) : Math.max(w, h * 1.25);
+    // on a wide screen the frame is a little larger than the screen, so the building can sit dead centre
+    const W = tall && !zoomed ? Math.max(w, h) : Math.max(w * 1.14, h * 1.25);
     box.style.width = box.style.height = W + "px";
-    // put the building (about 47% down the render) in the middle of the screen, without uncovering an edge
-    box.style.marginTop = clamp(-(TOP + MID * 0.47) * W, h / 2 - W, -h / 2) + "px";
+    // put the building in the middle of the screen, without uncovering an edge
+    box.style.marginTop = clamp(-BY * W, h / 2 - W, -h / 2) + "px";
     $("zoomBtn").hidden = !tall;
     const dpr = Math.min(2, devicePixelRatio || 1);
     const cw = Math.round(W * dpr), ch = cw;
@@ -296,10 +293,8 @@
   }
   function follow() {
     const w = app.clientWidth, W = box.offsetWidth, spare = Math.max(0, (W - w) / 2);
-    // keep the building in the middle of the screen; once the turn stops, lean toward the chosen apartment
-    const s = !moving && sel && shapes[fi][sel];
-    const cx = s ? (s.c[0] + mid[fi]) / 2 : mid[fi];
-    const dx = clamp((0.5 - cx / 2000) * W, -spare, spare);
+    // the building always stays in the middle of the screen, whichever way it is turned
+    const dx = clamp((0.5 - BX) * W, -spare, spare);
     box.style.marginLeft = -W / 2 + dx + "px";
   }
 
@@ -424,6 +419,9 @@
   // 360° rooms: look around freely, and step to the next room through the labels in the picture
   let pv = null, links = [], touchedAt = 0, drift = [];
   const FOV_ROOM = (124 * Math.PI) / 180;
+  // sharper 360° rooms for screens wide enough to show the difference; phones keep the lighter files
+  const HD = innerWidth * (devicePixelRatio || 1) >= 1500;
+  const panoSrc = (img, hd) => (hd ? `pano/hd/${img}.webp` : `pano/${img}.webp`);
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
@@ -478,26 +476,43 @@
       hots.appendChild(el);
       // labels in nearly the same direction sit one above the other
       const clash = near.slice(0, k).filter((y) => Math.abs(Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw))) < 0.5).length;
-      loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
+      loadPano(panoSrc(V[x.m].img)).catch(() => {});
       return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
     });
     const walked = heading != null;
-    const yaw0 = walked ? heading : 0; // a walk keeps its direction; otherwise the room opens on its best angle
+    const look = ((v.look || 0) * Math.PI) / 180; // the room's best angle
+    const yaw0 = walked ? heading : look; // a walk arrives facing the way it went, then turns slowly to the best angle
     const land = () => { walking = false; room.classList.remove("walking"); };
-    loadPano(`pano/${v.img}.webp`).then((img) => {
+    loadPano(panoSrc(v.img)).then((img) => {
       if (order[si] !== n || cur.tour.views[n] !== v) { land(); return; }
       pv.setImage(img, first || walked ? 0 : 420);
       pv.lookAt(yaw0, walked ? -0.06 : 0);
+      // large screens swap in the sharper version once it has loaded, keeping the view
+      if (HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => pv.setImage(hd, 0), walked ? 700 : 450); }).catch(() => {});
+      drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
+      const landed = performance.now(), mine = () => touchedAt < landed && order[si] === n && cur.tour.views[n] === v;
+      // then the camera keeps turning slowly the same way until the visitor touches the room
+      const roll = (dir) => { if (!reduce && mine()) pv.autoRotate(0.05 * dir); };
+      if (reduce) { pv.fov = FOV; pv.lookAt(look, 0); land(); return; }
+      if (first) {
+        // stepping in: from a wider, slightly raised view the camera moves forward onto the room's best angle
+        const y1 = look - 0.35;
+        pv.fov = FOV * 1.25; pv.lookAt(y1, 0.1);
+        const ease = (t) => (1 - Math.cos(Math.PI * t)) / 2; // gentle start and stop, like a camera on a dolly
+        setTimeout(() => tween(3200, ease, (t) => { if (!mine()) return; pv.fov = FOV * (1.25 - 0.25 * t); pv.lookAt(y1 + 0.35 * t, 0.1 * (1 - t)); }, () => { land(); roll(1); }), 250);
+        return;
+      }
       if (walked) {
         pv.fov = FOV * 0.8; pv.invalidate(); room.classList.remove("walking");
-        tween(620, (t) => 1 - (1 - t) * (1 - t), (t) => { pv.fov = FOV * (0.8 + 0.2 * t); pv.lookAt(yaw0, -0.06 * (1 - t)); }, land);
+        const dy = Math.atan2(Math.sin(look - yaw0), Math.cos(look - yaw0)), dir = dy < 0 ? -1 : 1;
+        const ms = 620 + Math.abs(dy) * 1900; // a slow pan, a little longer for a bigger turn
+        tween(ms, (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), (t) => {
+          if (!mine()) return;
+          pv.fov = FOV * (0.8 + 0.2 * Math.min(1, (t * ms) / 620)); pv.lookAt(yaw0 + dy * t, -0.06 * Math.max(0, 1 - (t * ms) / 620));
+        }, () => { land(); roll(dir); });
+        return;
       }
-      // after a moment the camera starts to turn slowly, easing in, until the visitor touches the room
-      drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
-      if (!reduce) {
-        const landed = performance.now();
-        [0.012, 0.025, 0.038, 0.05].forEach((sp, k) => drift.push(setTimeout(() => { if (touchedAt < landed && order[si] === n) pv.autoRotate(sp); }, (walked ? 2200 : 1400) + k * 350)));
-      }
+      roll(1);
     }).catch(land);
   }
 
@@ -604,7 +619,7 @@
       : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
       : "Wizualizacje wnętrz tego mieszkania są w przygotowaniu. Na planie zaznaczono pomieszczenia.";
     bigPlan(false);
-    goSpace(0, true);
+    goSpace(f.tour && f.tour.start ? Math.max(0, order.indexOf(f.tour.start)) : 0, true);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
     tell("enter", { id: f.id });
   }
