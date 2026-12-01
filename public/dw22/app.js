@@ -103,6 +103,7 @@
     clearTimeout(autoNext);
     $("replay").hidden = true;
     z = 0; mpan.x = mpan.y = 0; drawMap();
+    cityReady();
     zoomMap(3, 6500, () => {
       $("replay").hidden = false;
       if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 3800);
@@ -412,8 +413,37 @@
     };
     mapAnim = requestAnimationFrame(tick);
   }
+  // The 3D city (city.js) is fetched while the map plays, so the dive can start at once
+  let city = null;
+  const cityReady = () => city || (city = import("./city.js").then((m) => m.load("").then((a) => ({ m, a }))).catch(() => null));
+  function fly3d(c) {
+    const w = app.clientWidth, h = app.clientHeight;
+    const s = (mapSq.offsetWidth / 488.36) * Math.pow(4, z - 3);
+    const host = document.createElement("div"); host.className = "city-host"; $("map").appendChild(host);
+    app.classList.add("flying");
+    let run;
+    try { run = c.m.play(host, c.a, { w, h, s, ox: mbase.x + mpan.x, oy: mbase.y + mpan.y }, { ms: 5600, handover: 0.8, onNearEnd: arrive }); }
+    catch (e) { host.remove(); app.classList.remove("flying"); return false; }
+    function arrive() {
+      bld.dataset.arrived = "1"; bld.classList.add("rise"); app.classList.add("diving");
+      goBld(); requestAnimationFrame(() => bld.classList.remove("rise"));
+      setTimeout(() => { app.classList.remove("diving", "flying"); run.dispose(); host.remove(); }, 2600);
+    }
+    return true;
+  }
   function goBld() {
     clearTimeout(autoNext);
+    if (stage === "map" && !reduce && !bld.dataset.arrived && !app.classList.contains("flying")) {
+      // the city rises in 3D if it is ready within a moment; otherwise the flat map tilts and dives
+      let went = false;
+      const flat = () => { if (went) return; went = true; bld.dataset.arrived = "1"; dive(2600); bld.classList.add("rise"); app.classList.add("diving");
+        setTimeout(() => { goBld(); requestAnimationFrame(() => bld.classList.remove("rise")); }, 1300);
+        setTimeout(() => app.classList.remove("diving"), 3200); };
+      app.classList.add("flying");
+      cityReady().then((c) => { if (went) return; went = true; app.classList.remove("flying"); if (!c || !fly3d(c)) { went = false; flat(); } });
+      setTimeout(() => { if (!went) { app.classList.remove("flying"); flat(); } }, 700);
+      return;
+    }
     if (stage === "map" && !reduce && !bld.dataset.arrived) {
       // the dive first; the building takes over two thirds of the way down
       bld.dataset.arrived = "1";
