@@ -31,6 +31,7 @@ for f in flats:
             if (OUT / f"rooms/{v['img']}.webp").exists():
                 views[k] = {"img": v["img"], "cam": [round(c, 3) for c in v["cam"]], "dir": round(v["dir"])}
                 if "look" in v: views[k]["look"] = round(v["look"])
+                if "links" in v: views[k]["links"] = v["links"]
             else:
                 missing.append(f"{f['id']}/{k} ({v['img']})")
         order = [k for k in t["order"] if k in views]
