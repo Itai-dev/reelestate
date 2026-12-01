@@ -291,3 +291,14 @@ p, h1, ul { margin: 0; padding: 0; }
 @keyframes ping { from { transform: scale(.5); opacity: 1; } to { transform: scale(4.2); opacity: 0; } }
 
 .room.has-pano { background: #0e0d0b; }
+/* The pin is built around one point, the building's exact spot: the dot sits centred on it, the tag right above */
+.pin { width: 0; height: 0; display: block; }
+.pin span { position: absolute; left: 0; bottom: 27px; transform: translateX(-50%); white-space: nowrap; }
+.pin i { position: absolute; left: -7px; top: -34px; width: 14px; height: 14px; transform: rotate(45deg); }
+.pin::before { left: -11px; top: -11px; bottom: auto; width: 22px; height: 22px; margin: 0; }
+.pin::after { left: -15px; top: -15px; bottom: auto; width: 30px; height: 30px; margin: 0; }
+/* The map turns into 3D on the way to the building; the building comes up slowly as the camera arrives */
+.map { perspective: 1100px; }
+.bld .bld-box > * { transform-origin: 50% 60%; transition: transform 2.4s cubic-bezier(.3, 0, .2, 1); }
+#app.diving .layer { transition-duration: 1.3s; }
+.bld.rise .bld-box > * { transform: scale(.9) translateY(4%); transition: none; }

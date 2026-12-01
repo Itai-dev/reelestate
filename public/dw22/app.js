@@ -45,7 +45,7 @@
   const mapImgs = [...mapSq.querySelectorAll("img")];
   const rings = $("rings");
   const KM_ACROSS = 31.26; // width of the widest map image on the ground
-  let z = 0, mapAnim = 0, autoNext = 0;
+  let z = 0, mapAnim = 0, autoNext = 0, tilt = 0; // tilt: degrees the map leans back while the camera dives in
   const mpan = { x: 0, y: 0 }; // how far the visitor has moved the map, in screen pixels
   const mbase = { x: 0, y: 0 }; // where the building sits: the middle of the screen left free by the card
   function mapCentre() {
@@ -69,7 +69,8 @@
     });
     const M = mapSq.offsetWidth || 1;
     const ox = mbase.x + mpan.x, oy = mbase.y + mpan.y;
-    mapSq.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
+    mapSq.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))` + (tilt ? ` rotateX(${tilt}deg)` : "");
+    mapSq.parentElement.style.perspectiveOrigin = `calc(50% + ${ox}px) calc(50% + ${oy}px)`;
     $("pin").style.transform = `translate(calc(-50% + ${ox}px), calc(-100% + ${oy}px))`;
     rings.querySelectorAll("g").forEach((g) => {
       const r = (g.dataset.km / KM_ACROSS) * 1000 * Math.pow(4, z);
@@ -396,9 +397,34 @@
     bld.addEventListener("pointerdown", off);
     setTimeout(off, 6000);
   }
+  // From the map into the building: the map leans back into 3D while the camera dollies in over the spot,
+  // and the building rises out of it
+  function dive(ms) {
+    cancelAnimationFrame(mapAnim);
+    const z0 = z, t0 = performance.now(), pin = $("pin");
+    const tick = (now) => {
+      const t = clamp((now - t0) / ms, 0, 1), e = (1 - Math.cos(Math.PI * t)) / 2;
+      z = z0 + 1.15 * e; tilt = 58 * e;
+      pin.style.opacity = rings.style.opacity = String(clamp(1 - t * 2.2, 0, 1));
+      drawMap();
+      if (t < 1) mapAnim = requestAnimationFrame(tick);
+      else setTimeout(() => { tilt = 0; pin.style.opacity = rings.style.opacity = ""; drawMap(); }, 900); // flat again for the way back
+    };
+    mapAnim = requestAnimationFrame(tick);
+  }
   function goBld() {
     clearTimeout(autoNext);
-    if (stage === "map") zoomMap(4.4, 1100);
+    if (stage === "map" && !reduce && !bld.dataset.arrived) {
+      // the dive first; the building takes over two thirds of the way down
+      bld.dataset.arrived = "1";
+      dive(2600);
+      bld.classList.add("rise"); app.classList.add("diving");
+      setTimeout(() => { goBld(); requestAnimationFrame(() => bld.classList.remove("rise")); }, 1300);
+      setTimeout(() => app.classList.remove("diving"), 3200);
+      return;
+    }
+    delete bld.dataset.arrived;
+    if (stage === "map" && reduce) zoomMap(4.4, 1);
     if (!opened) {
       opened = true;
       if (!sel) { setFrame(5); setTimeout(() => { if (!sel && !drag) withTour ? select(withTour.id) : rotateTo(0); }, 700); }
