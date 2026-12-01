@@ -45,7 +45,7 @@
   const mapImgs = [...mapSq.querySelectorAll("img")];
   const rings = $("rings");
   const KM_ACROSS = 31.26; // width of the widest map image on the ground
-  let z = 0, mapAnim = 0, autoNext = 0;
+  let z = 0, mapAnim = 0, autoNext = 0, tilt = 0; // tilt: degrees the map leans back while the camera dives in
   const mpan = { x: 0, y: 0 }; // how far the visitor has moved the map, in screen pixels
   const mbase = { x: 0, y: 0 }; // where the building sits: the middle of the screen left free by the card
   function mapCentre() {
@@ -69,7 +69,8 @@
     });
     const M = mapSq.offsetWidth || 1;
     const ox = mbase.x + mpan.x, oy = mbase.y + mpan.y;
-    mapSq.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
+    mapSq.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))` + (tilt ? ` rotateX(${tilt}deg)` : "");
+    mapSq.parentElement.style.perspectiveOrigin = `calc(50% + ${ox}px) calc(50% + ${oy}px)`;
     $("pin").style.transform = `translate(calc(-50% + ${ox}px), calc(-100% + ${oy}px))`;
     rings.querySelectorAll("g").forEach((g) => {
       const r = (g.dataset.km / KM_ACROSS) * 1000 * Math.pow(4, z);
@@ -396,9 +397,34 @@
     bld.addEventListener("pointerdown", off);
     setTimeout(off, 6000);
   }
+  // From the map into the building: the map leans back into 3D while the camera dollies in over the spot,
+  // and the building rises out of it
+  function dive(ms) {
+    cancelAnimationFrame(mapAnim);
+    const z0 = z, t0 = performance.now(), pin = $("pin");
+    const tick = (now) => {
+      const t = clamp((now - t0) / ms, 0, 1), e = (1 - Math.cos(Math.PI * t)) / 2;
+      z = z0 + 1.15 * e; tilt = 58 * e;
+      pin.style.opacity = rings.style.opacity = String(clamp(1 - t * 2.2, 0, 1));
+      drawMap();
+      if (t < 1) mapAnim = requestAnimationFrame(tick);
+      else setTimeout(() => { tilt = 0; pin.style.opacity = rings.style.opacity = ""; drawMap(); }, 900); // flat again for the way back
+    };
+    mapAnim = requestAnimationFrame(tick);
+  }
   function goBld() {
     clearTimeout(autoNext);
-    if (stage === "map") zoomMap(4.4, 1100);
+    if (stage === "map" && !reduce && !bld.dataset.arrived) {
+      // the dive first; the building takes over two thirds of the way down
+      bld.dataset.arrived = "1";
+      dive(2600);
+      bld.classList.add("rise"); app.classList.add("diving");
+      setTimeout(() => { goBld(); requestAnimationFrame(() => bld.classList.remove("rise")); }, 1300);
+      setTimeout(() => app.classList.remove("diving"), 3200);
+      return;
+    }
+    delete bld.dataset.arrived;
+    if (stage === "map" && reduce) zoomMap(4.4, 1);
     if (!opened) {
       opened = true;
       if (!sel) { setFrame(5); setTimeout(() => { if (!sel && !drag) withTour ? select(withTour.id) : rotateTo(0); }, 700); }
@@ -453,6 +479,8 @@
     const tick = (now) => { const t = Math.min(1, (now - t0) / ms); step(ease(t)); if (t < 1) requestAnimationFrame(tick); else done && done(); };
     requestAnimationFrame(tick);
   };
+  const inOut = (t) => (1 - Math.cos(Math.PI * t)) / 2; // gentle start and stop, like a camera on a slider
+  let walkEnds = 0; // when the turn towards the next room comes to rest
   function walkTo(m, yaw, from) {
     if (walking) return;
     const V = cur.tour.views, heading = bearing(V[from], V[m]) - (V[m].dir * Math.PI) / 180;
@@ -460,14 +488,18 @@
     if (reduce) { go(); return; }
     walking = true; touchedAt = performance.now(); drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
     room.classList.add("walking");
-    const y0 = pv.yaw, p0 = pv.pitch, dy = Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0)), f0 = pv.fov;
-    tween(560, (t) => t * t, (t) => { pv.fov = f0 + (FOV * 0.62 - f0) * t; pv.lookAt(y0 + dy * Math.min(1, t * 1.6), p0 + (-0.06 - p0) * t); }, go);
+    // a calm turn towards the next room; the lens never changes; the next room appears when the turn ends
+    const y0 = pv.yaw, p0 = pv.pitch, dy = Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0));
+    const ms = Math.min(2600, 650 + Math.abs(dy) * 1000);
+    walkEnds = performance.now() + ms;
+    tween(ms, inOut, (t) => pv.lookAt(y0 + dy * t, p0 * (1 - t)), go);
   }
   function showPano(n, first, from, heading) {
     const V = cur.tour.views, v = V[n], d = (v.dir * Math.PI) / 180;
-    const near = order.filter((m) => m !== n && V[m])
+    // rooms reachable through a door or an opening, as the plan draws them; without that, the three nearest
+    const near = (v.links ? v.links.filter((m) => V[m] && order.includes(m)) : order.filter((m) => m !== n && V[m]))
       .map((m) => ({ m, dist: Math.hypot((V[m].cam[0] - v.cam[0]) * cur.plan.w, (V[m].cam[1] - v.cam[1]) * cur.plan.h), yaw: bearing(v, V[m]) - d }))
-      .sort((a, b) => a.dist - b.dist).slice(0, 3);
+      .sort((a, b) => a.dist - b.dist).slice(0, v.links ? 4 : 3);
     const hots = $("hots"); hots.innerHTML = "";
     links = near.map((x, k) => {
       const el = document.createElement("button");
@@ -481,38 +513,36 @@
     });
     const walked = heading != null;
     const look = ((v.look || 0) * Math.PI) / 180; // the room's best angle
-    const yaw0 = walked ? heading : look; // a walk arrives facing the way it went, then turns slowly to the best angle
     const land = () => { walking = false; room.classList.remove("walking"); };
     loadPano(panoSrc(v.img)).then((img) => {
       if (order[si] !== n || cur.tour.views[n] !== v) { land(); return; }
-      pv.setImage(img, first || walked ? 0 : 420);
-      pv.lookAt(yaw0, walked ? -0.06 : 0);
-      // large screens swap in the sharper version once it has loaded, keeping the view
-      if (HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => pv.setImage(hd, 0), walked ? 700 : 450); }).catch(() => {});
       drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
       const landed = performance.now(), mine = () => touchedAt < landed && order[si] === n && cur.tour.views[n] === v;
-      // then the camera keeps turning slowly the same way until the visitor touches the room
-      const roll = (dir) => { if (!reduce && mine()) pv.autoRotate(0.05 * dir); };
-      if (reduce) { pv.fov = FOV; pv.lookAt(look, 0); land(); return; }
-      if (first) {
-        // stepping in: from a wider, slightly raised view the camera moves forward onto the room's best angle
-        const y1 = look - 0.35;
-        pv.fov = FOV * 1.25; pv.lookAt(y1, 0.1);
-        const ease = (t) => (1 - Math.cos(Math.PI * t)) / 2; // gentle start and stop, like a camera on a dolly
-        setTimeout(() => tween(3200, ease, (t) => { if (!mine()) return; pv.fov = FOV * (1.25 - 0.25 * t); pv.lookAt(y1 + 0.35 * t, 0.1 * (1 - t)); }, () => { land(); roll(1); }), 250);
+      // the camera keeps turning slowly the same way until the visitor touches the room; it eases into it
+      const roll = (dir) => { if (reduce) return; [0.008, 0.016, 0.024, 0.03].forEach((sp, k) => drift.push(setTimeout(() => { if (mine()) pv.autoRotate(sp * dir); }, k * 400))); };
+      // large screens swap in the sharper version once it has loaded, keeping the view
+      const sharpen = (after) => { if (HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => { if (!pv.turning) pv.setImage(hd, 0); }, after); }).catch(() => {}); };
+      pv.fov = FOV;
+      if (first || reduce) {
+        // straight into the room at its best angle, with the normal lens
+        pv.setImage(img, 0); pv.lookAt(look, 0); land(); sharpen(300);
+        if (!reduce) drift.push(setTimeout(() => roll(1), 1400));
         return;
       }
       if (walked) {
-        pv.fov = FOV * 0.8; pv.invalidate(); room.classList.remove("walking");
-        const dy = Math.atan2(Math.sin(look - yaw0), Math.cos(look - yaw0)), dir = dy < 0 ? -1 : 1;
-        const ms = 620 + Math.abs(dy) * 1900; // a slow pan, a little longer for a bigger turn
-        tween(ms, (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), (t) => {
-          if (!mine()) return;
-          pv.fov = FOV * (0.8 + 0.2 * Math.min(1, (t * ms) / 620)); pv.lookAt(yaw0 + dy * t, -0.06 * Math.max(0, 1 - (t * ms) / 620));
-        }, () => { land(); roll(dir); });
+        // the step: the room appears facing the same way, then the camera turns slowly to the room's best angle
+        pv.setImage(img, 0); pv.lookAt(heading, 0); // a straight cut, facing the same way
+        sharpen(300);
+        const dy = Math.atan2(Math.sin(look - heading), Math.cos(look - heading)), dir = dy < 0 ? -1 : 1;
+        const ms = Math.max(2600, Math.abs(dy) * 3200); // slow: about 18 degrees a second at most
+        const wait = Math.max(0, walkEnds - performance.now());
+        setTimeout(() => tween(ms, inOut, (t) => { if (mine()) pv.lookAt(heading + dy * t - pv.turning, 0); }, () => roll(dir)), wait);
+        land();
         return;
       }
-      roll(1);
+      // chosen from the list: the new room appears at its best angle
+      pv.setImage(img, 0); pv.lookAt(look, 0); land(); sharpen(300);
+      drift.push(setTimeout(() => roll(1), 1600));
     }).catch(land);
   }
 

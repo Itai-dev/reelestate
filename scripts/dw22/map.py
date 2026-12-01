@@ -1,7 +1,7 @@
 """Stitch the four nested OpenStreetMap images used by the neighbourhood zoom (run from an empty work directory)."""
 import math,subprocess,os,sys
 from PIL import Image
-LAT,LON=50.287956,18.648251
+LAT,LON=50.287938,18.649727  # the empty plot beside the river, next to the Dolnej Wsi 22 address
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../public/dw22/map')
 SIZE=1280; T=256
 os.makedirs('tiles',exist_ok=True)

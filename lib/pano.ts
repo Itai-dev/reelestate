@@ -19,6 +19,7 @@ varying vec2 v;
 uniform sampler2D a;
 uniform sampler2D b;
 uniform float fade;
+uniform float turn;
 uniform vec2 tanHalf;
 uniform vec2 rot;
 uniform float curve;
@@ -49,7 +50,7 @@ void main() {
   d = vec3(d.x * cy - d.z * sy, d.y, d.x * sy + d.z * cy);
   vec2 uv = vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
   vec3 c = look(a, uv);
-  if (fade > 0.0) c = mix(c, look(b, uv), fade);
+  if (fade > 0.0) c = mix(c, look(b, vec2(fract(uv.x + turn / (2.0 * PI)), uv.y)), fade);
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -81,6 +82,7 @@ export class PanoView {
   private fadeT = 0; // 0..1 while cross-fading, else 0
   private fadeMs = 0;
   private fadeFrom = 0;
+  private fadeTurn = 0; // how far the incoming image is turned against the current one
   private raf = 0;
   private w = 1;
   private h = 1;
@@ -108,8 +110,10 @@ export class PanoView {
   // ---------- public ----------
 
   // Shows an image. With fade (ms) it is cross-faded over the current one and the
-  // viewing direction does not change.
-  setImage(source: PanoSource, fade = 0) {
+  // viewing direction does not change. With turn, the incoming image is seen turned by that
+  // much (radians): what is straight ahead in it at yaw + turn shows where the current one is at yaw,
+  // so a step into another room keeps facing the same way; yaw moves on by turn when the fade ends.
+  setImage(source: PanoSource, fade = 0, turn = 0) {
     if (this.dead || !this.gl) return;
     if (this.fadeT > 0 || this.fadeMs) this.finishFade();
     if (!this.src[0] || fade <= 0) {
@@ -118,6 +122,7 @@ export class PanoView {
       return;
     }
     this.upload(1, source);
+    this.fadeTurn = turn;
     this.fadeMs = fade;
     this.fadeFrom = performance.now();
     this.fadeT = 0.0001;
@@ -225,7 +230,7 @@ export class PanoView {
     const loc = gl.getAttribLocation(prog, "p");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ["a", "b", "fade", "tanHalf", "rot", "curve"]) this.uni[n] = gl.getUniformLocation(prog, n);
+    for (const n of ["a", "b", "fade", "turn", "tanHalf", "rot", "curve"]) this.uni[n] = gl.getUniformLocation(prog, n);
     gl.uniform1i(this.uni.a, 0);
     gl.uniform1i(this.uni.b, 1);
     // both samplers always have something to read, even before the first image
@@ -264,6 +269,13 @@ export class PanoView {
     gl.bindTexture(gl.TEXTURE_2D, this.tex[1]);
     this.fadeT = 0;
     this.fadeMs = 0;
+    this.yaw = wrap(this.yaw + this.fadeTurn);
+    this.fadeTurn = 0;
+  }
+
+  // While a turned image fades in, the angle to add to yaw to get the new image's own yaw.
+  get turning() {
+    return this.fadeMs ? this.fadeTurn : 0;
   }
 
   // the direction seen through a point of the image plane
@@ -329,6 +341,7 @@ export class PanoView {
       const [tx, ty] = this.tans();
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       gl.uniform1f(this.uni.fade, this.fadeMs ? ease(this.fadeT) : 0);
+      gl.uniform1f(this.uni.turn, this.fadeTurn);
       gl.uniform2f(this.uni.tanHalf, tx, ty);
       gl.uniform2f(this.uni.rot, this.yaw, this.pitch);
       gl.uniform1f(this.uni.curve, this.curve);
