@@ -465,9 +465,10 @@
   }
   function showPano(n, first, from, heading) {
     const V = cur.tour.views, v = V[n], d = (v.dir * Math.PI) / 180;
-    const near = order.filter((m) => m !== n && V[m])
+    // rooms reachable through a door or an opening, as the plan draws them; without that, the three nearest
+    const near = (v.links ? v.links.filter((m) => V[m] && order.includes(m)) : order.filter((m) => m !== n && V[m]))
       .map((m) => ({ m, dist: Math.hypot((V[m].cam[0] - v.cam[0]) * cur.plan.w, (V[m].cam[1] - v.cam[1]) * cur.plan.h), yaw: bearing(v, V[m]) - d }))
-      .sort((a, b) => a.dist - b.dist).slice(0, 3);
+      .sort((a, b) => a.dist - b.dist).slice(0, v.links ? 4 : 3);
     const hots = $("hots"); hots.innerHTML = "";
     links = near.map((x, k) => {
       const el = document.createElement("button");
@@ -509,7 +510,8 @@
         tween(ms, (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), (t) => {
           if (!mine()) return;
           pv.fov = FOV * (0.8 + 0.2 * Math.min(1, (t * ms) / 620)); pv.lookAt(yaw0 + dy * t, -0.06 * Math.max(0, 1 - (t * ms) / 620));
-        }, () => { land(); roll(dir); });
+        }, () => roll(dir));
+        setTimeout(land, 640); // the next room can be chosen as soon as the step lands; the slow pan carries on until touched
         return;
       }
       roll(1);
