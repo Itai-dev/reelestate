@@ -480,7 +480,6 @@
     requestAnimationFrame(tick);
   };
   const inOut = (t) => (1 - Math.cos(Math.PI * t)) / 2; // gentle start and stop, like a camera on a slider
-  const FADE = 1300; // the next room dissolves in while the camera keeps moving
   let walkEnds = 0; // when the turn towards the next room comes to rest
   function walkTo(m, yaw, from) {
     if (walking) return;
@@ -489,15 +488,11 @@
     if (reduce) { go(); return; }
     walking = true; touchedAt = performance.now(); drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
     room.classList.add("walking");
-    // a calm turn towards the next room; the lens never changes, and the room dissolves in near the end of the turn
+    // a calm turn towards the next room; the lens never changes; the next room appears when the turn ends
     const y0 = pv.yaw, p0 = pv.pitch, dy = Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0));
     const ms = Math.min(2600, 650 + Math.abs(dy) * 1000);
     walkEnds = performance.now() + ms;
-    let gone = false;
-    tween(ms, inOut, (t) => {
-      if (!gone && t > 0.55) { gone = true; go(); }
-      pv.lookAt(y0 + dy * t, p0 * (1 - t));
-    });
+    tween(ms, inOut, (t) => pv.lookAt(y0 + dy * t, p0 * (1 - t)), go);
   }
   function showPano(n, first, from, heading) {
     const V = cur.tour.views, v = V[n], d = (v.dir * Math.PI) / 180;
@@ -535,19 +530,18 @@
         return;
       }
       if (walked) {
-        // the step: the room dissolves in facing the same way, then the camera turns slowly to the room's best angle
-        const turn = ((V[from].dir - v.dir) * Math.PI) / 180; // the same direction, seen from the new room's picture
-        pv.setImage(img, FADE, turn);
-        sharpen(FADE + 200);
+        // the step: the room appears facing the same way, then the camera turns slowly to the room's best angle
+        pv.setImage(img, 0); pv.lookAt(heading, 0); // a straight cut, facing the same way
+        sharpen(300);
         const dy = Math.atan2(Math.sin(look - heading), Math.cos(look - heading)), dir = dy < 0 ? -1 : 1;
         const ms = Math.max(2600, Math.abs(dy) * 3200); // slow: about 18 degrees a second at most
         const wait = Math.max(0, walkEnds - performance.now());
         setTimeout(() => tween(ms, inOut, (t) => { if (mine()) pv.lookAt(heading + dy * t - pv.turning, 0); }, () => roll(dir)), wait);
-        setTimeout(land, FADE); // labels come back once the new room is in
+        land();
         return;
       }
-      // chosen from the list: the new room dissolves in at its best angle
-      pv.setImage(img, 900, look - pv.yaw); land(); sharpen(1100);
+      // chosen from the list: the new room appears at its best angle
+      pv.setImage(img, 0); pv.lookAt(look, 0); land(); sharpen(300);
       drift.push(setTimeout(() => roll(1), 1600));
     }).catch(land);
   }
