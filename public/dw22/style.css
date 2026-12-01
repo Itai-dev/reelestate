@@ -307,8 +307,3 @@ p, h1, ul { margin: 0; padding: 0; }
 .pin i, .pin::before { display: none; }
 .pin::after { left: -28px; top: -28px; width: 56px; height: 56px; }
 @keyframes ping { from { transform: scale(.7); opacity: .9; } to { transform: scale(3.2); opacity: 0; } }
-/* The 3D city sits over the map while the camera dives; the map's own card and tag step aside */
-.city-host { position: absolute; inset: 0; z-index: 3; }
-.city-host canvas { display: block; width: 100%; height: 100%; animation: cityIn .35s ease both; }
-@keyframes cityIn { from { opacity: 0; } to { opacity: 1; } }
-#app.flying .intro, #app.flying .pin, #app.flying .rings { opacity: 0 !important; transition: opacity .4s ease; pointer-events: none; }
