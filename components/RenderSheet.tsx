@@ -62,36 +62,48 @@ export default function RenderSheet(p: Props) {
     setPhase("rendering");
     const refList = [...urls.refs, ...(urls.plan ? [urls.plan] : [])];
     const patch = (i: number, v: Partial<Space>) => setSpaces((xs) => xs.map((x, k) => (k === i ? { ...x, ...v } : x)));
+    const outdoor = new Set(["exterior", "area", "view"]);
+    // Renders finish in any order; they join the project in the planned order.
+    let queue: Promise<void> = Promise.resolve();
     await Promise.all(
-      chosen.map(async ({ s, i }) => {
+      chosen.map(({ s, i }) => {
+       const job = (async (): Promise<Blob | null> => {
         patch(i, { state: "work" });
         const prompt = [
           "Photorealistic professional real-estate photograph, as shot by an architectural photographer.",
+          "One single continuous photograph from one viewpoint. Never a collage, split screen, grid, diptych or several panels.",
           s.scene,
           style ? `Shared style of the whole project: ${style}` : "",
           urls.refs.length ? "Match the materials, colour palette and mood of the reference photos." : "",
           urls.plan ? "The last image is a floor plan, for layout only: follow its window positions, openings and proportions. Do not draw the plan itself; create a new photograph." : "",
-          "Natural light, straight vertical lines, 24mm lens at eye level, tidy and staged, no people, no text, no watermark, no logos.",
-          brief ? `Developer's notes: ${brief}` : "",
+          outdoor.has(s.room) ? "Natural light, straight vertical lines, wide architectural framing, no people, no text, no watermark, no logos." : "Natural light, straight vertical lines, 24mm lens at eye level, tidy and staged, no people, no text, no watermark, no logos.",
+          brief ? `Background on the whole property, for style and context only. Show only the one space described above, not the other rooms: ${brief}` : "",
         ]
           .filter(Boolean)
           .join(" ");
-        try {
-          const { requestId, model } = await startRender(prompt, refList, toRenderAspect[p.aspect] ?? "9:16");
-          for (let n = 0; n < 90; n++) {
-            await new Promise((r) => setTimeout(r, 3000));
-            const st = await checkGeneration(model, requestId).catch(() => null);
-            if (!st || st.status === "queued" || st.status === "rendering") continue;
-            if (st.status === "error") throw new Error(st.error);
-            const blob = await fetchVideo(st.videoUrl);
-            patch(i, { state: "done", preview: URL.createObjectURL(blob) });
-            await p.onAdd(new File([blob], `${s.room}.jpg`, { type: blob.type || "image/jpeg" }), s.room as RoomId);
-            return;
-          }
-          throw new Error(t("לקח יותר מדי זמן", "It took too long"));
-        } catch {
-          patch(i, { state: "error" });
+        // One more try when a render fails; they do, now and then.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const { requestId, model } = await startRender(prompt, refList, toRenderAspect[p.aspect] ?? "9:16");
+            for (let n = 0; n < 90; n++) {
+              await new Promise((r) => setTimeout(r, 3000));
+              const st = await checkGeneration(model, requestId).catch(() => null);
+              if (!st || st.status === "queued" || st.status === "rendering") continue;
+              if (st.status === "error") throw new Error(st.error);
+              const blob = await fetchVideo(st.videoUrl);
+              patch(i, { state: "done", preview: URL.createObjectURL(blob) });
+              return blob;
+            }
+          } catch {}
         }
+        patch(i, { state: "error" });
+        return null;
+       })();
+       queue = queue.then(async () => {
+         const blob = await job;
+         if (blob) await p.onAdd(new File([blob], `${s.room}.jpg`, { type: blob.type || "image/jpeg" }), s.room as RoomId).catch(() => {});
+       });
+       return queue;
       }),
     );
   };
