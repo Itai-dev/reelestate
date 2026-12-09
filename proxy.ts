@@ -1,13 +1,21 @@
-// Keeps the Supabase session cookie fresh on every page load.
+// Keeps the Supabase session cookie fresh on every page load, and remembers
+// the invite code a visitor arrived with (?ref=CODE) until they open an account.
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SB_ANON, SB_URL } from "./lib/sb-public";
+import { REF_COOKIE, REF_MAX_AGE, cleanRef } from "./lib/referral";
+
+function remember(request: NextRequest, response: NextResponse) {
+  const ref = cleanRef(request.nextUrl.searchParams.get("ref"));
+  if (ref) response.cookies.set(REF_COOKIE, ref, { maxAge: REF_MAX_AGE, path: "/", sameSite: "lax", httpOnly: true, secure: request.nextUrl.protocol === "https:" });
+  return response;
+}
 
 export async function proxy(request: NextRequest) {
   const url = SB_URL;
   const key = SB_ANON;
   let response = NextResponse.next({ request });
-  if (!url || !key) return response;
+  if (!url || !key) return remember(request, response);
 
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -20,7 +28,7 @@ export async function proxy(request: NextRequest) {
     },
   });
   await supabase.auth.getUser();
-  return response;
+  return remember(request, response);
 }
 
 export const config = {
