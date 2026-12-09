@@ -7790,3 +7790,19 @@ body:has(.tour-page) .site-foot {
 .narration .music {
   justify-content: flex-end;
 }
+.voice-pick {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.15));
+  background: transparent;
+  color: inherit;
+}
+.narration .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}

@@ -38,6 +38,7 @@ import {
   understand,
   writeScript,
   makeVoice,
+  type SpokenWord,
   makeMusic,
   type Action,
   startGeneration,
@@ -74,7 +75,8 @@ type Files = {
   music?: string;
   voice?: string;
 };
-type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; voiceText?: string; voiceBy?: "f" | "m"; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
+type VoiceBy = "f" | "m" | "f2" | "m2";
+type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; voiceText?: string; voiceBy?: VoiceBy; voiceWords?: SpokenWord[]; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
 const NO_FILES = (): Files => ({ img: {}, vid: {}, vidSrc: {}, tour: {}, tourSrc: {} });
 
 // Empties the browser copy of the current project (its photos, clips, logo and music).
@@ -137,7 +139,8 @@ export default function Studio() {
   const [music, setMusic] = useState<{ blob: Blob; url: string; name: string } | null>(null);
   const [voice, setVoice] = useState<{ blob: Blob; url: string } | null>(null);
   const [voiceText, setVoiceText] = useState("");
-  const [voiceBy, setVoiceBy] = useState<"f" | "m">("f");
+  const [voiceBy, setVoiceBy] = useState<VoiceBy>("f");
+  const [voiceWords, setVoiceWords] = useState<SpokenWord[]>([]);
   const [sounding, setSounding] = useState<"" | "music" | "voice">("");
   const [adding, setAdding] = useState(0);
   const [player, setPlayer] = useState(false);
@@ -284,6 +287,7 @@ export default function Studio() {
         if (vo) setVoice({ blob: vo, url: URL.createObjectURL(vo) });
         if (saved.voiceText) setVoiceText(saved.voiceText);
         if (saved.voiceBy) setVoiceBy(saved.voiceBy);
+        if (vo && saved.voiceWords) setVoiceWords(saved.voiceWords);
         await tourApi.open(saved.tour);
       }
       setHydrated(true);
@@ -298,12 +302,12 @@ export default function Studio() {
   const latest = useRef<Saved | null>(null);
   useEffect(() => {
     if (!hydrated) return;
-    latest.current = { shots, info, settings, musicName: music?.name, voiceText, voiceBy, brand, tour, savedAt: Date.now(), files: files.current };
+    latest.current = { shots, info, settings, musicName: music?.name, voiceText, voiceBy, voiceWords, brand, tour, savedAt: Date.now(), files: files.current };
     const id = setTimeout(async () => {
       if ((await load<string>("projectId")) === pid.current) save("project", latest.current);
     }, 400);
     return () => clearTimeout(id);
-  }, [hydrated, shots, info, settings, music, voiceText, voiceBy, brand, tour]);
+  }, [hydrated, shots, info, settings, music, voiceText, voiceBy, voiceWords, brand, tour]);
   useEffect(() => {
     const flush = () => {
       if (latest.current && document.visibilityState === "hidden") save("project", latest.current);
@@ -643,6 +647,7 @@ export default function Studio() {
       if (voiceRef.current) URL.revokeObjectURL(voiceRef.current.url);
       setVoice({ blob: r.blob, url: URL.createObjectURL(r.blob) });
       setVoiceText(r.text);
+      setVoiceWords(r.words);
       dirty.current.voice = true;
       save("voice", r.blob);
       refreshMe();
@@ -1420,10 +1425,12 @@ export default function Studio() {
                             <small>{voice ? t("קריינות מוכנה, מתנגנת מעל המוזיקה", "Narration is ready and plays over the music") : t("קריין שמלווה את הסיור, בקול אנושי", "A narrator walks through the home, in a human voice")}</small>
                           </span>
                           <span className="music">
-                            <span className="seg seg-voice">
-                              <button type="button" aria-pressed={voiceBy === "f"} onClick={() => setVoiceBy("f")}>{t("קריינית", "Woman")}</button>
-                              <button type="button" aria-pressed={voiceBy === "m"} onClick={() => setVoiceBy("m")}>{t("קריין", "Man")}</button>
-                            </span>
+                            <select className="voice-pick" value={voiceBy} onChange={(e) => setVoiceBy(e.target.value as VoiceBy)} aria-label={t("קול", "Voice")}>
+                              <option value="f">{t("קריינית אנרגטית", "Woman, lively")}</option>
+                              <option value="m">{t("קריין אנרגטי", "Man, lively")}</option>
+                              <option value="f2">{t("קריינית רגועה", "Woman, calm")}</option>
+                              <option value="m2">{t("קריין רגוע", "Man, calm")}</option>
+                            </select>
                             {voice && (
                               <button
                                 type="button"
@@ -1431,6 +1438,7 @@ export default function Studio() {
                                 onClick={() => {
                                   URL.revokeObjectURL(voice.url);
                                   setVoice(null);
+                                  setVoiceWords([]);
                                   remove("voice");
                                 }}
                               >
@@ -1445,6 +1453,12 @@ export default function Studio() {
                         </div>
                         {(voice || voiceText) && (
                           <>
+                            {voiceWords.length > 0 && (
+                              <label className="check">
+                                <input type="checkbox" checked={settings.wordCaptions !== false} onChange={(e) => setSettings((x) => ({ ...x, wordCaptions: e.target.checked }))} />
+                                <span>{t("כתוביות שעוקבות אחרי הקריינות, מילה אחרי מילה", "Captions that follow the narration, word by word")}</span>
+                              </label>
+                            )}
                             <textarea rows={3} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} aria-label={t("טקסט הקריינות", "Narration text")} />
                             <div className="narration-row">
                               <audio controls src={voice?.url} preload="none" />
@@ -1606,6 +1620,7 @@ export default function Studio() {
           brand={brand}
           musicUrl={music?.url}
           voiceUrl={voice?.url}
+          words={voice && settings.wordCaptions !== false ? voiceWords : undefined}
           onClose={() => setPlayer(false)}
         />
       )}

@@ -1,4 +1,4 @@
-// The reel compositor: lays clips on a timeline with crossfades, draws the
+// The reel compositor: lays clips on a timeline with quick cuts, draws the
 // project's titles, room labels and end card on a canvas, plays it, and
 // records it to a video file in the browser.
 import { coverRect } from "./image";
@@ -43,18 +43,47 @@ export type ReelSpec = {
   textStyle?: "bold" | "calm";
   stills?: boolean; // draw photos unmoved, for image ads
   lang?: Lang; // language of the text the reel draws itself, and the side text starts from (default "he")
+  words?: SpokenWord[]; // the narration, word by word; drawn as captions that follow the voice
 };
+
+// One spoken word, in seconds from the start of the narration.
+export type SpokenWord = { w: string; s: number; e: number };
 
 export const FONT_DISPLAY = '"Bellefair", "Frank Ruhl Libre", serif';
 export const FONT_UI = '"Rubik", "Heebo", system-ui, sans-serif';
 
-const XF = 0.6; // crossfade between clips
+const XF = 0.6; // fade into the end card
+const CUT = 0.34; // overlap between clips: a quick cut that settles, not a dissolve
 const END = 3.6; // end card length
 const INTRO_END = 3.2;
-const VOICE_AT = 0.5; // the narration starts just after the first frame
+export const VOICE_AT = 0.5; // the narration starts just after the first frame
 const DUCK = 0.28; // music level under the narration
 
 type Seg = { start: number; len: number; clip: ReelClip };
+type Cue = { words: SpokenWord[]; start: number; end: number };
+
+// Captions show two or three words at a time, the way they are said. A phrase
+// (up to a pause or the end of a sentence) is split evenly, so no word is left alone.
+function cuesOf(words: SpokenWord[]): Cue[] {
+  const phrases: SpokenWord[][] = [[]];
+  words.forEach((raw, i) => {
+    const w = { ...raw, w: raw.w.replace(/[.,;:"„“”()\u05F4]+/g, "").trim() };
+    if (w.w) phrases[phrases.length - 1].push(w);
+    const next = words[i + 1];
+    if (next && (/[.!?…]$/.test(raw.w) || next.s - raw.e > 0.4)) phrases.push([]);
+  });
+  const cues: Cue[] = [];
+  for (const ph of phrases) {
+    const groups = Math.ceil(ph.length / 3);
+    for (let g = 0; g < groups; g++) {
+      const part = ph.slice(Math.round((g * ph.length) / groups), Math.round(((g + 1) * ph.length) / groups));
+      if (part.length) cues.push({ words: part, start: part[0].s, end: part[part.length - 1].e });
+    }
+  }
+  // a group stays up until the next one, but not through a long silence
+  cues.forEach((c, i) => (c.end = Math.min(cues[i + 1]?.start ?? Infinity, c.end + 0.6)));
+  return cues;
+}
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -77,6 +106,7 @@ export class Reel {
   private wash: string | null;
   private rtl: boolean;
   private tr: T;
+  private cues: Cue[];
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -94,12 +124,13 @@ export class Reel {
     this.wash = spec.look?.grade ? gradeWash(spec.look.grade) : null;
     this.rtl = (spec.lang ?? "he") === "he";
     this.tr = makeT(spec.lang ?? "he");
+    this.cues = cuesOf(spec.words ?? []);
     let t = 0;
     this.segs = spec.clips.map((clip) => {
       const vd = clip.video && Number.isFinite(clip.video.duration) ? clip.video.duration - 0.08 : Infinity;
       const len = Math.max(1.6, Math.min(spec.clipSeconds, vd));
       const seg = { start: t, len, clip };
-      t += len - XF;
+      t += len - CUT;
       return seg;
     });
     const last = this.segs[this.segs.length - 1];
@@ -160,22 +191,24 @@ export class Reel {
     ctx.fillRect(0, 0, spec.width, spec.height);
     if (spec.layout === "split") this.renderSplit(t);
     else this.renderFull(t);
+    this.renderWords(t);
     this.renderEnd(t);
     ctx.restore();
   }
 
   private active(t: number) {
-    const out: { seg: Seg; local: number; alpha: number; index: number }[] = [];
+    const out: { seg: Seg; local: number; alpha: number; zoom: number; index: number }[] = [];
     this.segs.forEach((seg, i) => {
       const local = t - seg.start;
       const isLast = i === this.segs.length - 1;
       if (local < 0 || (!isLast && local > seg.len)) return;
-      out.push({ seg, local, alpha: i === 0 ? 1 : clamp(local / XF), index: i });
+      // the next clip lands almost at once and eases back from a slight push-in
+      out.push({ seg, local, alpha: i === 0 ? 1 : clamp(local / 0.07), zoom: i === 0 ? 1 : 1 + 0.07 * (1 - clamp(local / 0.5)) ** 3, index: i });
     });
     return out;
   }
 
-  private drawMedia(seg: Seg, local: number, x: number, y: number, w: number, h: number, still = false) {
+  private drawMedia(seg: Seg, local: number, x: number, y: number, w: number, h: number, still = false, zoom = 1) {
     const { ctx } = this;
     const { photo, video, motion } = seg.clip;
     if (this.spec.stills) still = true;
@@ -183,6 +216,11 @@ export class Reel {
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
+    if (zoom !== 1) {
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-(x + w / 2), -(y + h / 2));
+    }
     if (this.filter) ctx.filter = this.filter;
     if (!still && video && video.readyState >= 2 && video.videoWidth) {
       const r = coverRect(video.videoWidth, video.videoHeight, w, h);
@@ -342,7 +380,7 @@ export class Reel {
     const H = spec.height;
     for (const a of this.active(t)) {
       ctx.globalAlpha = a.alpha;
-      this.drawMedia(a.seg, a.local, 0, 0, W, H);
+      this.drawMedia(a.seg, a.local, 0, 0, W, H, false, a.zoom);
     }
     ctx.globalAlpha = 1;
     if (t >= this.endStart + XF) return;
@@ -376,7 +414,9 @@ export class Reel {
 
     // the hook: the first thing seen
     const k = windowed(t, 0.15, hookEnd, 0.45);
-    if (k > 0 && hook) {
+    // with a narration, its words are the text on screen
+    const spoken = this.cues.length > 0;
+    if (k > 0 && hook && !spoken) {
       ctx.globalAlpha = k;
       const lift = (1 - ease(k)) * 3 * u;
       const px = (bold ? 9.6 : 9) * u;
@@ -413,7 +453,7 @@ export class Reel {
     }
 
     // one line per space
-    if (spec.labels) {
+    if (spec.labels && !spoken) {
       this.segs.forEach((seg, i) => {
         const text = (seg.clip.caption || seg.clip.label || "").trim();
         if (!text) return;
@@ -446,6 +486,79 @@ export class Reel {
     }
   }
 
+  // The narration as captions: a few words at a time, the one being said marked.
+  private renderWords(t: number) {
+    if (!this.cues.length || this.spec.stills) return;
+    const fade = clamp((this.endStart + XF * 0.5 - t) / 0.25);
+    if (fade <= 0) return;
+    const at = t - VOICE_AT;
+    const cue = this.cues.find((c) => at >= c.start - 0.04 && at < c.end);
+    if (!cue) return;
+    const { ctx, spec, u } = this;
+    const W = spec.width;
+    const H = spec.height;
+    const font = this.fUi;
+    let px = (this.tall ? 10.5 : 8) * u;
+    const measure = () => {
+      ctx.font = `800 ${px}px ${font}`;
+      const ws = cue.words.map((w) => ctx.measureText(w.w).width);
+      const gap = px * 0.3;
+      return { ws, gap, total: ws.reduce((a, b) => a + b, 0) + gap * (ws.length - 1) };
+    };
+    let m = measure();
+    const maxW = W - 14 * u;
+    if (m.total > maxW) {
+      px *= maxW / m.total;
+      m = measure();
+    }
+    const accent = this.accent;
+    const ink = inkOn(/^#[0-9a-f]{6}$/i.test(accent) ? accent : "#000000");
+    const y = this.tall ? H * 0.68 : this.safe().bottom - 3 * u;
+    const pop = 0.9 + 0.1 * ease(clamp((at - cue.start + 0.04) / 0.12));
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(W / 2, y - px * 0.35);
+    ctx.scale(pop, pop);
+    ctx.translate(-W / 2, -(y - px * 0.35));
+    ctx.direction = this.rtl ? "rtl" : "ltr";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.lineJoin = "round";
+    let x = this.rtl ? W / 2 + m.total / 2 : W / 2 - m.total / 2;
+    cue.words.forEach((w, i) => {
+      const ww = m.ws[i];
+      const cx = this.rtl ? x - ww / 2 : x + ww / 2;
+      x += (this.rtl ? -1 : 1) * (ww + m.gap);
+      const until = cue.words[i + 1]?.s ?? cue.end;
+      const on = at >= w.s - 0.04 && at < until;
+      ctx.save();
+      if (on) {
+        const k = 1 + 0.08 * (1 - clamp((at - w.s + 0.04) / 0.14));
+        ctx.translate(cx, y - px * 0.35);
+        ctx.scale(k, k);
+        ctx.translate(-cx, -(y - px * 0.35));
+        ctx.shadowColor = "rgba(0,0,0,0.35)";
+        ctx.shadowBlur = 2 * u;
+        ctx.shadowOffsetY = 0.5 * u;
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.roundRect(cx - ww / 2 - px * 0.2, y - px * 0.98, ww + px * 0.4, px * 1.34, px * 0.22);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = ink;
+        ctx.fillText(w.w, cx, y);
+      } else {
+        ctx.strokeStyle = "rgba(0,0,0,0.85)";
+        ctx.lineWidth = px * 0.16;
+        ctx.strokeText(w.w, cx, y);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(w.w, cx, y);
+      }
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
   private renderSplit(t: number) {
     const { ctx, spec, u } = this;
     const W = spec.width;
@@ -463,7 +576,7 @@ export class Reel {
     for (const a of this.active(t)) {
       ctx.globalAlpha = a.alpha;
       this.drawMedia(a.seg, a.local, photoX, py, paneW, paneH, true);
-      this.drawMedia(a.seg, a.local, videoX, py, paneW, paneH);
+      this.drawMedia(a.seg, a.local, videoX, py, paneW, paneH, false, a.zoom);
     }
     ctx.globalAlpha = 1;
 

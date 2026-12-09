@@ -12,11 +12,50 @@ export const maxDuration = 60;
 
 // ElevenLabs, through fal. v3 is the model that reads Hebrew.
 const TTS = process.env.VOICE_MODEL || "fal-ai/elevenlabs/tts/eleven-v3";
-const VOICES = { f: "Sarah", m: "George" } as const;
+// Two lively voices for reels and two calmer ones.
+const VOICES = {
+  f: { name: "Laura", lively: true },
+  m: { name: "Liam", lively: true },
+  f2: { name: "Sarah", lively: false },
+  m2: { name: "George", lively: false },
+} as const;
+type VoiceId = keyof typeof VOICES;
+
+export type Word = { w: string; s: number; e: number };
+type Stamps = { characters?: string[]; character_start_times_seconds?: number[]; character_end_times_seconds?: number[] }[];
+
+// The model reports when each character is spoken; captions need words. Stage
+// directions in [brackets] are not spoken and are left out.
+function wordsOf(stamps: Stamps | undefined): Word[] {
+  const out: Word[] = [];
+  let cur: Word | null = null;
+  let tag = false;
+  for (const c of stamps ?? []) {
+    const chars = c.characters ?? [];
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      if (ch === "[") tag = true;
+      if (tag || /\s/.test(ch)) {
+        if (ch === "]") tag = false;
+        if (cur) out.push(cur);
+        cur = null;
+        continue;
+      }
+      const s = c.character_start_times_seconds?.[i] ?? 0;
+      const e = c.character_end_times_seconds?.[i] ?? s;
+      if (cur) {
+        cur.w += ch;
+        cur.e = e;
+      } else cur = { w: ch, s, e };
+    }
+  }
+  if (cur) out.push(cur);
+  return out.filter((w) => /[\p{L}\p{N}]/u.test(w.w)).map((w) => ({ w: w.w, s: Math.round(w.s * 1000) / 1000, e: Math.round(w.e * 1000) / 1000 }));
+}
 
 type Body = {
   text?: string; // the narration as edited by the user; without it, one is written
-  voice?: "f" | "m";
+  voice?: VoiceId;
   seconds?: number; // length of the reel
   info?: { name?: string; location?: string; price?: string; cta?: string };
   brand?: { name?: string; tone?: string; vibe?: string[] } | null;
@@ -24,8 +63,10 @@ type Body = {
   captions?: string[];
 };
 
-const SYSTEM = (lang: Lang, words: number) => `You write the voice-over for a short ${lang === "en" ? "English" : "Hebrew"} real-estate reel. It is read aloud by one narrator over the video.
-Rules: ${lang === "en" ? "English only" : "Hebrew only, everyday spoken Hebrew, no niqqud"}. About ${words} words in total, never more. One flowing paragraph of short sentences, in the order of the rooms. Warm and concrete, like a good agent walking a buyer through the home. No invented facts (no sizes, prices or features that were not given), no emojis, no exclamation marks, no stage directions. Write numbers as words. End with the call to action.
+const SYSTEM = (lang: Lang, words: number, lively: boolean) => `You write the voice-over for a short ${lang === "en" ? "English" : "Hebrew"} real-estate reel for Instagram and TikTok. One narrator reads it over the video, and every word also appears on screen as it is spoken.
+Rules: ${lang === "en" ? "English only" : "Hebrew only, everyday spoken Hebrew, no niqqud"}. About ${words} words in total, never more.
+Open with a hook of up to six words that stops the scroll: a question, a dare or a bold statement about this home. Then walk through the rooms in order. ${lively ? "Sound like a creator talking to a friend: short punchy sentences of two to eight words, varied in length, one question in the middle, and an exclamation mark where the excitement is real." : "Sound like a good agent walking a buyer through the home: warm, unhurried, short sentences."} For each room say one concrete thing a buyer would notice or do there, not a list of adjectives. Speak to the viewer directly. If a price is given, say it briefly in one short sentence near the end. End with the call to action.
+No invented facts (no sizes, prices or features that were not given), no emojis, no hashtags, no stage directions, no brackets. Write numbers as words.
 Return ONLY JSON: {"text": "..."}`;
 
 // Writes the narration for a reel (or takes the user's text) and reads it aloud.
@@ -37,7 +78,8 @@ export async function POST(req: Request) {
   if (mode() !== "live") return Response.json({ error: t("קריינות זמינה רק כשהמערכת מחוברת (FAL_KEY)", "Narration needs a connected system (FAL_KEY)") }, { status: 400 });
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b) return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
-  const voice = b.voice === "m" ? "m" : "f";
+  const voice: VoiceId = b.voice && b.voice in VOICES ? b.voice : "f";
+  const { name, lively } = VOICES[voice];
   const seconds = Math.min(90, Math.max(8, Number(b.seconds) || 20));
 
   let genId: string | null = null;
@@ -54,7 +96,7 @@ export async function POST(req: Request) {
     let text = typeof b.text === "string" ? b.text.trim().slice(0, 1200) : "";
     if (!text) {
       // spoken pace, leaving the last seconds of the end card quiet
-      const words = Math.max(12, Math.round((seconds - 2.5) * (lang === "en" ? 2.4 : 1.9)));
+      const words = Math.max(12, Math.round((seconds - 4.5) * (lang === "en" ? 2.4 : 1.9)));
       const rooms = (b.rooms ?? []).slice(0, 30);
       const prompt = [
         `Property: ${b.info?.name || "-"}`,
@@ -65,15 +107,18 @@ export async function POST(req: Request) {
         `Rooms in order, with the line shown on screen: ${rooms.map((r, i) => `${i + 1}. ${r}${b.captions?.[i] ? ` (${b.captions[i]})` : ""}`).join("; ") || "-"}`,
         `Length of the reel: ${Math.round(seconds)} seconds.`,
       ].join("\n");
-      const r = await askJson<{ text?: string }>(SYSTEM(lang, words), prompt);
-      text = String(r.text ?? "").trim().slice(0, 1200);
+      const r = await askJson<{ text?: string }>(SYSTEM(lang, words, lively), prompt);
+      text = String(r.text ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 1200);
       if (!text) throw new Error(t("לא הצלחנו לכתוב קריינות", "We couldn't write the narration"));
     }
-    const res = await fal().subscribe(TTS, { input: { text, voice: VOICES[voice], language_code: lang } as never });
-    const url = (res.data as { audio?: { url?: string } })?.audio?.url;
+    // a delivery cue the model acts on without reading it, and a looser, more expressive read
+    const spoken = lively && !text.startsWith("[") ? `[excited] ${text}` : text;
+    const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
+    const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
+    const url = data?.audio?.url;
     if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
     if (genId) await supabaseAdmin().from("re_generations").update({ request_id: res.requestId, status: "done", updated_at: new Date().toISOString() } as never).eq("id", genId);
-    return Response.json({ text, url });
+    return Response.json({ text, url, words: wordsOf(data.timestamps) });
   } catch (e) {
     const msg = errorMessage(e, t);
     if (genId) await supabaseAdmin().rpc("re_refund_generation" as never, { p_gen: genId, p_error: msg } as never);

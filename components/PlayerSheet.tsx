@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ASPECTS, PACES, roomById } from "@/lib/presets";
 import { cropToFrame, decode } from "@/lib/image";
-import { FONT_DISPLAY, FONT_UI, Reel, ReelPlayer, canRecord, type ReelClip } from "@/lib/reel";
+import { FONT_DISPLAY, FONT_UI, Reel, ReelPlayer, canRecord, type ReelClip, type SpokenWord } from "@/lib/reel";
 import type { Info, Media, Settings, Shot } from "./types";
 import { fontStack, loadBrandFonts, type Brand } from "@/lib/brand";
 import { useLang, useT } from "@/components/Lang";
@@ -19,6 +19,7 @@ type Props = {
   brand?: Brand | null;
   musicUrl?: string;
   voiceUrl?: string;
+  words?: SpokenWord[];
   onClose: () => void;
 };
 
@@ -108,6 +109,7 @@ export default function PlayerSheet(p: Props) {
           look,
           textStyle: p.settings.textStyle ?? "bold",
           lang,
+          words: p.words,
         });
         player = new ReelPlayer(reel, p.musicUrl, p.voiceUrl);
         player.onTime = (x) => setT(x);

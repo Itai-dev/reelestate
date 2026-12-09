@@ -1,4 +1,5 @@
 import { access, siteOrigin } from "@/lib/access";
+import { fal, mode } from "@/lib/server";
 import { CREDITS_PER_MUSIC } from "@/lib/plans";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getT } from "@/lib/i18n-server";
@@ -7,8 +8,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Music from Suno, through sunoapi.org. A track takes a minute or two, so the
-// browser starts it here and then asks for its status.
+// Music written for the reel. Suno (through sunoapi.org) when its key is set and
+// its account has credit; otherwise ElevenLabs Music through fal, which needs no
+// key beyond the one the app already has. A track takes up to a minute or two,
+// so the browser starts it here and then asks for its status.
+const FAL_MUSIC = process.env.MUSIC_MODEL || "fal-ai/elevenlabs/music";
+const FAL_ID = "f_"; // marks a track that fal is making
 const API = "https://api.sunoapi.org/api/v1";
 const MODEL = process.env.SUNO_MODEL || "V6";
 const auth = () => ({ authorization: `Bearer ${process.env.SUNO_API_KEY}` });
@@ -30,7 +35,9 @@ export async function POST(req: Request) {
   const gate = await access(req);
   if (gate instanceof Response) return gate;
   const t = await getT();
-  if (!process.env.SUNO_API_KEY) return Response.json({ error: t("מוזיקה ב-AI עוד לא מחוברת (חסר SUNO_API_KEY)", "AI music isn't connected yet (SUNO_API_KEY is missing)") }, { status: 400 });
+  const suno = Boolean(process.env.SUNO_API_KEY);
+  const viaFal = mode() === "live";
+  if (!suno && !viaFal) return Response.json({ error: t("מוזיקה ב-AI זמינה רק כשהמערכת מחוברת", "AI music needs a connected system") }, { status: 400 });
   const b = (await req.json().catch(() => null)) as Body | null;
   const seconds = Math.min(120, Math.max(15, Math.round(Number(b?.seconds) || 30) + 4));
   const vibe = (Array.isArray(b?.vibe) ? b!.vibe : []).filter((v) => typeof v === "string").slice(0, 6).join(", ");
@@ -39,7 +46,7 @@ export async function POST(req: Request) {
     MOODS[b?.style === "calm" ? "calm" : "bold"],
     vibe ? `brand mood: ${vibe}` : "",
     typeof b?.photoStyle === "string" ? `matches visuals that are: ${b.photoStyle.slice(0, 200)}` : "",
-    "clean intro that starts right away, steady energy, gentle ending",
+    "the beat starts in the first second, steady energy, clear rhythm for quick cuts, gentle ending",
   ].filter(Boolean).join(". ").slice(0, 900);
 
   let genId: string | null = null;
@@ -53,14 +60,23 @@ export async function POST(req: Request) {
   }
 
   try {
-    const r = await fetch(`${API}/generate`, {
-      method: "POST",
-      headers: { ...auth(), "content-type": "application/json" },
-      body: JSON.stringify({ customMode: true, instrumental: true, model: MODEL, style, title: "Reel", duration: seconds, negativeTags: "vocals, singing, lyrics, speech", callBackUrl: `${siteOrigin(req)}/api/music?cb=1` }),
-    });
-    const j = (await r.json().catch(() => ({}))) as { code?: number; msg?: string; data?: { taskId?: string } };
-    const id = j.data?.taskId;
-    if (!id) throw new Error(j.code === 429 ? t("נגמרה היתרה בחשבון Suno", "The Suno account is out of credits") : j.msg || `Suno ${r.status}`);
+    let id = "";
+    let why = "";
+    if (suno) {
+      const r = await fetch(`${API}/generate`, {
+        method: "POST",
+        headers: { ...auth(), "content-type": "application/json" },
+        body: JSON.stringify({ customMode: true, instrumental: true, model: MODEL, style, title: "Reel", duration: seconds, negativeTags: "vocals, singing, lyrics, speech", callBackUrl: `${siteOrigin(req)}/api/music?cb=1` }),
+      }).catch(() => null);
+      const j = ((await r?.json().catch(() => ({}))) ?? {}) as { code?: number; msg?: string; data?: { taskId?: string } };
+      id = j.data?.taskId ?? "";
+      if (!id) why = j.code === 429 ? t("נגמרה היתרה בחשבון Suno", "The Suno account is out of credits") : j.msg || `Suno ${r?.status ?? ""}`;
+    }
+    if (!id && viaFal) {
+      const res = await fal().queue.submit(FAL_MUSIC, { input: { prompt: style, music_length_ms: seconds * 1000, force_instrumental: true } as never });
+      id = FAL_ID + res.request_id;
+    }
+    if (!id) throw new Error(why || "no music provider");
     if (genId) await supabaseAdmin().from("re_generations").update({ request_id: id, status: "queued", updated_at: new Date().toISOString() } as never).eq("id", genId);
     return Response.json({ id });
   } catch (e) {
@@ -79,7 +95,8 @@ export async function GET(req: Request) {
   const t = await getT();
   const q = new URL(req.url).searchParams;
   const id = q.get("id") ?? "";
-  if (!/^[\w-]{6,80}$/.test(id) || !process.env.SUNO_API_KEY) return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
+  const viaFal = id.startsWith(FAL_ID);
+  if (!/^[\w-]{6,80}$/.test(id) || (!viaFal && !process.env.SUNO_API_KEY)) return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
 
   // With accounts on, a user can only follow their own tracks.
   const gen = gate.user
@@ -87,22 +104,40 @@ export async function GET(req: Request) {
     : null;
   if (gate.user && !gen) return Response.json({ error: t("לא נמצא", "Not found") }, { status: 404 });
 
-  const r = await fetch(`${API}/generate/record-info?taskId=${encodeURIComponent(id)}`, { headers: auth(), cache: "no-store" });
-  const j = (await r.json().catch(() => ({}))) as Info;
-  const status = j.data?.status ?? "";
-  const track = (j.data?.response?.sunoData ?? []).find((x) => x.audio_url || x.source_audio_url);
-  const url = track?.audio_url || track?.source_audio_url;
+  let url: string | undefined;
+  let title = "";
+  let failed = "";
+  if (viaFal) {
+    const requestId = id.slice(FAL_ID.length);
+    try {
+      const st = await fal().queue.status(FAL_MUSIC, { requestId, logs: false });
+      if (st.status === "COMPLETED") {
+        const res = await fal().queue.result(FAL_MUSIC, { requestId });
+        url = (res.data as { audio?: { url?: string } })?.audio?.url;
+        if (!url) failed = "no audio";
+      }
+    } catch (e) {
+      failed = e instanceof Error ? e.message : String(e);
+    }
+  } else {
+    const r = await fetch(`${API}/generate/record-info?taskId=${encodeURIComponent(id)}`, { headers: auth(), cache: "no-store" });
+    const j = (await r.json().catch(() => ({}))) as Info;
+    const status = j.data?.status ?? "";
+    const track = (j.data?.response?.sunoData ?? []).find((x) => x.audio_url || x.source_audio_url);
+    url = track?.audio_url || track?.source_audio_url;
+    title = track?.title ?? "";
+    if (FAILED.has(status) || (!r.ok && r.status !== 429)) failed = j.data?.errorMessage || j.msg || "failed";
+  }
 
-  if (FAILED.has(status) || (!r.ok && r.status !== 429)) {
-    const msg = j.data?.errorMessage || j.msg || t("יצירת המוזיקה נכשלה", "The music couldn't be created");
-    if (gen && gen.status !== "refunded") await supabaseAdmin().rpc("re_refund_generation" as never, { p_gen: gen.id, p_error: msg } as never);
+  if (failed) {
+    if (gen && gen.status !== "refunded") await supabaseAdmin().rpc("re_refund_generation" as never, { p_gen: gen.id, p_error: failed } as never);
     return Response.json({ status: "error", error: t("יצירת המוזיקה נכשלה. נסו שוב.", "The music couldn't be created. Try again.") });
   }
   if (!url) return Response.json({ status: "working" });
 
   if (!q.has("file")) {
     if (gen && gen.status !== "done") await supabaseAdmin().from("re_generations").update({ status: "done", updated_at: new Date().toISOString() } as never).eq("id", gen.id);
-    return Response.json({ status: "done", title: track?.title ?? "", duration: track?.duration ?? null });
+    return Response.json({ status: "done", title });
   }
   const up = await fetch(url, { cache: "no-store" });
   if (!up.ok || !up.body) return new Response("upstream error", { status: 502 });
