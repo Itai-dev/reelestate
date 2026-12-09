@@ -148,6 +148,15 @@ export async function startTourImage(body: { kind: TourKey; imageUrl: string; ro
 
 // Narration: the text is written for the reel (or taken as edited) and read aloud by ElevenLabs.
 export type SpokenWord = { w: string; s: number; e: number };
+// Turns a recording of the agent's voice into a voice the narration can be read in.
+export async function cloneVoice(file: Blob): Promise<string> {
+  const fd = new FormData();
+  fd.append("file", file, (file as File).name || "voice.m4a");
+  fd.append("consent", "yes");
+  const r = await fetch("/api/voice/clone", { method: "POST", body: fd, headers: headers() });
+  return (await json<{ id: string }>(r)).id;
+}
+
 export type Crew = { angle: string; director: string; editor: string; music: string };
 export async function makeVoice(body: unknown): Promise<{ text: string; blob: Blob; words: SpokenWord[]; cuts: number[] | null; crew: Crew | null }> {
   const r = await fetch("/api/voice", { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) });

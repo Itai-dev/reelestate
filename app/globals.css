@@ -7843,3 +7843,18 @@ body:has(.tour-page) .site-foot {
   margin: 0;
   opacity: 0.8;
 }
+.my-voice {
+  font-size: 13px;
+}
+.my-voice summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.my-voice[open] {
+  display: grid;
+  gap: 8px;
+}
+.my-voice .btn.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}

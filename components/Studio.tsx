@@ -40,6 +40,7 @@ import {
   makeVoice,
   type SpokenWord,
   type Crew,
+  cloneVoice,
   makeMusic,
   type Action,
   startGeneration,
@@ -76,7 +77,7 @@ type Files = {
   music?: string;
   voice?: string;
 };
-type VoiceBy = "f" | "m" | "f2" | "m2";
+type VoiceBy = "f" | "m" | "f2" | "m2" | "mine";
 type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; voiceText?: string; voiceBy?: VoiceBy; voiceWords?: SpokenWord[]; voiceCuts?: { for: string; at: number[] } | null; crew?: Crew | null; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
 const NO_FILES = (): Files => ({ img: {}, vid: {}, vidSrc: {}, tour: {}, tourSrc: {} });
 
@@ -145,6 +146,30 @@ export default function Studio() {
   // when the narration reaches each shot's line, for the shots it was written for
   const [voiceCuts, setVoiceCuts] = useState<{ for: string; at: number[] } | null>(null);
   const [crew, setCrew] = useState<Crew | null>(null);
+  // the agent's own voice, kept in this browser across projects
+  const [myVoice, setMyVoice] = useState("");
+  const [myVoiceOk, setMyVoiceOk] = useState(false);
+  const [cloning, setCloning] = useState(false);
+  useEffect(() => {
+    try {
+      setMyVoice(localStorage.getItem("re_my_voice") ?? "");
+    } catch {}
+  }, []);
+  const makeMyVoice = async (file: File) => {
+    setCloning(true);
+    try {
+      const id = await cloneVoice(file);
+      setMyVoice(id);
+      setVoiceBy("mine");
+      try {
+        localStorage.setItem("re_my_voice", id);
+      } catch {}
+      refreshMe();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : t("לא הצלחנו ליצור את הקול", "We couldn't create the voice"));
+    }
+    setCloning(false);
+  };
   const [crewStep, setCrewStep] = useState(0); // 1 creative, 2 director, 3 voice, 4 editor
   const [sounding, setSounding] = useState<"" | "music" | "voice">("");
   const [adding, setAdding] = useState(0);
@@ -652,7 +677,8 @@ export default function Studio() {
       const r = await makeVoice({
         text: rewrite ? "" : voiceText.trim(),
         avoid: rewrite && (crew || voiceText) ? `angle: ${crew?.angle ?? "-"}; music: ${crew?.music ?? "-"}; script: ${voiceText.replace(/\n/g, " / ")}` : undefined,
-        voice: voiceBy,
+        voice: voiceBy === "mine" && !myVoice ? "f" : voiceBy,
+        cloneId: voiceBy === "mine" ? myVoice : undefined,
         seconds: reelSeconds(),
         info: { name: info.name, location: info.location, price: info.price, cta: info.cta },
         brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
@@ -1509,6 +1535,7 @@ export default function Studio() {
                               <option value="f">{t("שרה · מתווכת נלהבת", "Woman, lively")}</option>
                               <option value="m">{t("דוריאן · מתווך נלהב", "Man, lively")}</option>
                               <option value="f2">{t("שני · מתווכת רגועה", "Woman, calm")}</option>
+                              {myVoice && <option value="mine">{t("הקול שלי", "My voice")}</option>}
                               <option value="m2">{t("נמרוד · מתווך רגוע", "Man, calm")}</option>
                             </select>
                             {voice && (
@@ -1532,6 +1559,29 @@ export default function Studio() {
                             </button>
                           </span>
                         </div>
+                        <details className="my-voice">
+                          <summary>{myVoice ? t("הקול שלי מוכן. החלפת ההקלטה", "My voice is ready. Replace the recording") : t("רוצים שהסרטון ידבר בקול שלכם?", "Want the video to speak in your own voice?")}</summary>
+                          <p className="fine">{t("מעלים הקלטה נקייה שלכם מדברים, 30 שניות עד שתי דקות (הקלטה מהטלפון מספיקה), בלי מוזיקה ורעש ברקע. הקול נשמר בדפדפן הזה ומשמש רק לסרטונים שלכם.", "Upload a clean recording of you speaking, 30 seconds to two minutes (a phone recording is enough), with no music or background noise. The voice is kept in this browser and used only for your videos.")}</p>
+                          <label className="check">
+                            <input type="checkbox" checked={myVoiceOk} onChange={(e) => setMyVoiceOk(e.target.checked)} />
+                            <span>{t("זה הקול שלי, או שיש לי רשות מבעל הקול להשתמש בו", "This is my voice, or I have the owner's permission to use it")}</span>
+                          </label>
+                          <label className={`btn btn-outline btn-small${!myVoiceOk || cloning ? " disabled" : ""}`}>
+                            <input
+                              type="file"
+                              accept="audio/*,.m4a,.mp3,.wav"
+                              hidden
+                              disabled={!myVoiceOk || cloning}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = "";
+                                if (f) makeMyVoice(f);
+                              }}
+                            />
+                            {cloning ? <span className="spinner" /> : null}
+                            {cloning ? t("יוצר את הקול…", "Creating the voice…") : t("העלאת הקלטה", "Upload a recording")}
+                          </label>
+                        </details>
                         {(voice || voiceText) && (
                           <>
                             {voiceWords.length > 0 && (

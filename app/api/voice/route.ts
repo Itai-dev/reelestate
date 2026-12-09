@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 // ElevenLabs, through fal. v3 is the model that reads Hebrew.
+const OWN_TTS = process.env.OWN_VOICE_MODEL || "fal-ai/minimax/speech-2.6-hd"; // reads in a cloned voice
+const LISTEN = "fal-ai/elevenlabs/speech-to-text";
 const TTS = process.env.VOICE_MODEL || "fal-ai/elevenlabs/tts/eleven-v3";
 // Hebrew is read by native Israeli voices from the ElevenLabs library (an
 // English-born voice reads Hebrew with an accent); English by ElevenLabs' own.
@@ -56,7 +58,8 @@ function wordsOf(stamps: Stamps | undefined): Word[] {
 
 type Body = {
   text?: string; // the narration as edited by the user; without it, one is written
-  voice?: VoiceId;
+  voice?: VoiceId | "mine";
+  cloneId?: string; // the agent's own voice, from /api/voice/clone
   seconds?: number; // length of the reel
   info?: { name?: string; location?: string; price?: string; cta?: string };
   brand?: { name?: string; tone?: string; vibe?: string[] } | null;
@@ -101,7 +104,8 @@ export async function POST(req: Request) {
   if (mode() !== "live") return Response.json({ error: t("קריינות זמינה רק כשהמערכת מחוברת (FAL_KEY)", "Narration needs a connected system (FAL_KEY)") }, { status: 400 });
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b) return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
-  const voice: VoiceId = b.voice && b.voice in VOICES ? b.voice : "f";
+  const mine = b.voice === "mine" && typeof b.cloneId === "string" && /^[\w-]{8,200}$/.test(b.cloneId) ? b.cloneId : "";
+  const voice: VoiceId = b.voice && b.voice !== "mine" && b.voice in VOICES ? b.voice : "f";
   const { lively } = VOICES[voice];
   const name = VOICES[voice][lang === "en" ? "en" : "he"];
 
@@ -142,25 +146,45 @@ export async function POST(req: Request) {
     const text = lines.join("\n").slice(0, 1500);
     // delivery cues the model acts on without reading aloud: an agent who is excited to show the home
     const spoken = lines.map((line, i) => (!lively ? line : i === 0 || /!/.test(line) ? `[excited] ${line}` : i === lines.length - 1 ? `[confident] ${line}` : line)).join(" ");
-    const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
-    const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
-    const url = data?.audio?.url;
-    if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
-    const words = wordsOf(data.timestamps);
+    let url: string | undefined;
+    let words: Word[];
+    let requestId: string;
+    if (mine) {
+      // the agent's own voice: read by the cloned voice, then listened to for when each word is said
+      const tts = await fal().subscribe(OWN_TTS, { input: { prompt: lines.join("\n"), voice_setting: { voice_id: mine, speed: 1.05, emotion: "happy" }, language_boost: lang === "en" ? "English" : "Hebrew" } as never });
+      url = (tts.data as { audio?: { url?: string } })?.audio?.url;
+      if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
+      requestId = tts.requestId;
+      const heard = await fal().subscribe(LISTEN, { input: { audio_url: url, language_code: lang === "en" ? "eng" : "heb", tag_audio_events: false, diarize: false } as never });
+      const said = ((heard.data as { words?: { text?: string; start?: number; end?: number; type?: string }[] })?.words ?? []).filter((w) => w.type === "word" && w.text);
+      const script = lines.flatMap((l) => l.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)));
+      // the captions show the script's own spelling whenever the words line up
+      words = said.map((w, i) => ({ w: said.length === script.length ? script[i] : String(w.text), s: Number(w.start) || 0, e: Number(w.end) || 0 }));
+    } else {
+      const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
+      const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
+      url = data?.audio?.url;
+      if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
+      requestId = res.requestId;
+      words = wordsOf(data.timestamps);
+    }
     // when each line begins: the reel cuts to a shot as its line starts, and to the end card on the closing line
     let cuts: number[] | null = null;
     if (shots > 0 && lines.length === shots + 1) {
       const counts = lines.map(spokenWords);
-      if (counts.reduce((a, c) => a + c, 0) === words.length) {
+      const total = counts.reduce((a, c) => a + c, 0);
+      // when the heard words do not match the script one for one, a line starts at its share of the words
+      const scale = total === words.length ? 1 : words.length / Math.max(1, total);
+      if (words.length && (scale === 1 || mine)) {
         let at = 0;
         cuts = counts.map((c) => {
-          const s = words[at]?.s ?? 0;
+          const s = words[Math.min(words.length - 1, Math.round(at * scale))]?.s ?? 0;
           at += c;
           return s;
         });
       }
     }
-    if (genId) await supabaseAdmin().from("re_generations").update({ request_id: res.requestId, status: "done", updated_at: new Date().toISOString() } as never).eq("id", genId);
+    if (genId) await supabaseAdmin().from("re_generations").update({ request_id: requestId, status: "done", updated_at: new Date().toISOString() } as never).eq("id", genId);
     return Response.json({ text, url, words, cuts, crew });
   } catch (e) {
     const msg = errorMessage(e, t);
