@@ -15,7 +15,7 @@ const TTS = process.env.VOICE_MODEL || "fal-ai/elevenlabs/tts/eleven-v3";
 // Hebrew is read by native Israeli voices from the ElevenLabs library (an
 // English-born voice reads Hebrew with an accent); English by ElevenLabs' own.
 const VOICES = {
-  f: { he: "PhPWomYAknMwwIN7FAh0", en: "Laura", lively: true }, // Sarah, storyteller for social content
+  f: { he: "PhPWomYAknMwwIN7FAh0", en: "Laura", lively: true }, // Sarah, storyteller for social content and commercials
   m: { he: "PBHwEnXdzx0yfhIO2UCH", en: "Liam", lively: true }, // Dorian, young and expressive
   f2: { he: "nuuc5IxOF8nXjwigOQWK", en: "Sarah", lively: false }, // Shani, warm and professional
   m2: { he: "ZiofZHcEBTn5sRySe5h8", en: "George", lively: false }, // Nimrod, warm and confident
@@ -64,10 +64,18 @@ type Body = {
   captions?: string[];
 };
 
-const SYSTEM = (lang: Lang, words: number, lively: boolean) => `You write the voice-over for a short ${lang === "en" ? "English" : "Hebrew"} real-estate reel for Instagram and TikTok. One narrator reads it over the video, and every word also appears on screen as it is spoken.
-Rules: ${lang === "en" ? "English only" : "Hebrew only, everyday spoken Hebrew, no niqqud"}. About ${words} words in total, never more.
-Open with a hook of up to six words that stops the scroll: a question, a dare or a bold statement about this home. Then walk through the rooms in order. ${lively ? "Sound like a creator talking to a friend: short punchy sentences of two to eight words, varied in length, one question in the middle, and an exclamation mark where the excitement is real." : "Sound like a good agent walking a buyer through the home: warm, unhurried, short sentences."} For each room say one concrete thing a buyer would notice or do there, not a list of adjectives. Speak to the viewer directly. If a price is given, say it briefly in one short sentence near the end. End with the call to action.
-No invented facts (no sizes, prices or features that were not given), no emojis, no hashtags, no stage directions, no brackets. Write numbers as words.
+// The script follows the structure of a performance creative: hook, promise,
+// proof, a re-hook, the offer and one call to action.
+const SYSTEM = (lang: Lang, words: number, lively: boolean) => `You write the voice-over for a short ${lang === "en" ? "English" : "Hebrew"} real-estate video ad for Instagram and TikTok. The narrator is the listing agent, speaking in first person, ${lively ? "genuinely excited about this home and eager to show it" : "calm, confident and proud of this home"}. Every word also appears on screen as it is spoken.
+Language: ${lang === "en" ? "English only" : "Hebrew only, everyday spoken Israeli Hebrew the way a good agent talks, no niqqud"}. About ${words} words in total, never more.
+Structure, in this order:
+1. HOOK (first sentence, up to seven words): stops the scroll. Name the single most desirable thing about this home, as a bold claim, a question or a "wait until you see" line. Never open with a greeting or with the room count alone.
+2. PROMISE (one short sentence): what the viewer is about to see and why it is worth staying.
+3. PROOF (one short sentence per room, in the given order): a benefit the buyer will feel there, not a feature list. Concrete and visual. Vary the sentence length.
+4. RE-HOOK (once, in the middle): a short question or "and that's not all" line that keeps them watching.
+5. OFFER (only from the facts given): the price or the strongest fact, said briefly. No invented urgency or scarcity.
+6. CALL TO ACTION (last sentence): one clear action, taken from the call to action given.
+Rules: no invented facts (no sizes, prices or features that were not given), no emojis, no hashtags, no stage directions, no brackets, no section names. Write numbers as words. ${lively ? "Use exclamation marks where the excitement is real." : ""}
 Return ONLY JSON: {"text": "..."}`;
 
 // Writes the narration for a reel (or takes the user's text) and reads it aloud.
@@ -113,7 +121,14 @@ export async function POST(req: Request) {
       text = String(r.text ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 1200);
       if (!text) throw new Error(t("לא הצלחנו לכתוב קריינות", "We couldn't write the narration"));
     }
-    const res = await fal().subscribe(TTS, { input: { text, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.4 : 0.5 } as never });
+    // delivery cues the model acts on without reading aloud: an agent who is excited to show the home
+    const spoken = lively
+      ? text
+          .split(/(?<=[.!?])\s+/)
+          .map((line, i, all) => (i === 0 || /!$/.test(line) ? `[excited] ${line}` : i === all.length - 1 ? `[confident] ${line}` : line))
+          .join(" ")
+      : text;
+    const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
     const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
     const url = data?.audio?.url;
     if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));

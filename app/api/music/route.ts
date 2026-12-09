@@ -45,7 +45,7 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as Body | null;
   const seconds = Math.min(120, Math.max(15, Math.round(Number(b?.seconds) || 30) + 4));
   const vibe = (Array.isArray(b?.vibe) ? b!.vibe : []).filter((v) => typeof v === "string").slice(0, 6).join(", ");
-  const genre = GENRES[b?.genre ?? ""] ?? GENRES[b?.style === "calm" ? "cinematic" : "afro"];
+  const genre = GENRES[b?.genre ?? ""] ?? GENRES[b?.style === "calm" ? "cinematic" : "deep"];
   const style = [
     genre,
     "the kind of track a creator would pick for a property tour reel, with a memorable hook rather than stock background music",
