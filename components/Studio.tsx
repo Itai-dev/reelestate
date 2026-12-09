@@ -555,8 +555,14 @@ export default function Studio() {
   const live = config?.mode === "live" || config?.mode === "mock";
   const locked = Boolean(config?.protected && !pw);
 
+  // A clip made at a lower quality than the one now chosen is made again; choosing a lower one keeps what exists.
+  const RANK = { standard: 0, hd: 1, premium: 2 } as const;
+  const belowQuality = (s: Shot) => {
+    const k = s.modelKey;
+    return s.status === "done" && Boolean(k) && !String(k).startsWith("edit") && RANK[qualityOf(k as Parameters<typeof qualityOf>[0])] < RANK[qualityOf(settings.model)];
+  };
   const needsGeneration = (s: Shot) =>
-    !BUSY.has(s.status) && (s.status === "idle" || s.status === "error" || (s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style)));
+    !BUSY.has(s.status) && (s.status === "idle" || s.status === "error" || (s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style)) || belowQuality(s));
 
   const generate = async (id: string) => {
     const s = shotsRef.current.find((x) => x.id === id);
@@ -850,7 +856,7 @@ export default function Studio() {
     const r = ROOMS.find((x) => x.id === id);
     return r ? label(lang, r) : undefined;
   };
-  const isStale = (s: Shot) => s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style);
+  const isStale = (s: Shot) => (s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style)) || belowQuality(s);
   const openCard = (id: string) => {
     setLastShot(id);
     setOpenShot(id);
