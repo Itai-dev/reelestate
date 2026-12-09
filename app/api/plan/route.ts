@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-2.5-flash";
+const MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-3.8-flash";
 
 // Reads a floor plan and reference images and proposes the spaces to render.
 export async function POST(req: Request) {
@@ -37,7 +37,7 @@ Propose 4 to 8 spaces in the order of a home tour (exterior first if relevant). 
 
   try {
     const res = await fal().subscribe("openrouter/router/vision", {
-      input: { prompt, image_urls: [plan, ...refs].filter(Boolean), model: MODEL, temperature: 0.4, max_tokens: 1500 } as never,
+      input: { prompt, image_urls: [plan, ...refs].filter(Boolean), model: MODEL, temperature: 0.4, max_tokens: 4000, reasoning: true } as never,
     });
     const out = String((res.data as { output?: string })?.output ?? "");
     const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)) as { style?: string; spaces?: { room?: string; title?: string; scene?: string }[] };
