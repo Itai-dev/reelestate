@@ -7,7 +7,7 @@ create table public.re_referral_codes (
   code text primary key check (code = upper(code) and code ~ '^[A-Z0-9_-]{2,32}$'),
   partner_name text not null,
   partner_email text,
-  commission_pct numeric(5,2) not null default 30 check (commission_pct between 0 and 100),
+  commission_pct numeric(5,2) not null default 20 check (commission_pct between 0 and 100),
   commission_months integer not null default 12 check (commission_months > 0),
   signup_credits integer not null default 6 check (signup_credits >= 0),
   active boolean not null default true,
