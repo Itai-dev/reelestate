@@ -44,6 +44,7 @@ export type ReelSpec = {
   stills?: boolean; // draw photos unmoved, for image ads
   lang?: Lang; // language of the text the reel draws itself, and the side text starts from (default "he")
   words?: SpokenWord[]; // the narration, word by word; drawn as captions that follow the voice
+  cuts?: number[]; // when the narration reaches each clip's line, and last the closing line: the reel cuts on them
 };
 
 // One spoken word, in seconds from the start of the narration.
@@ -125,6 +126,18 @@ export class Reel {
     this.rtl = (spec.lang ?? "he") === "he";
     this.tr = makeT(spec.lang ?? "he");
     this.cues = cuesOf(spec.words ?? []);
+    // With a narration written shot by shot, each clip is on screen exactly while
+    // its line is spoken, and the end card arrives with the closing line.
+    const cuts = spec.cuts;
+    const voiced = cuts && cuts.length === spec.clips.length + 1 && cuts.every((c, i) => i === 0 || c > cuts[i - 1]) ? cuts : null;
+    if (voiced) {
+      const at = (i: number) => (i === 0 ? 0 : VOICE_AT + voiced[i] - 0.12);
+      this.segs = spec.clips.map((clip, i) => ({ start: at(i), len: at(i + 1) - at(i) + (i === spec.clips.length - 1 ? XF : CUT), clip }));
+      this.endStart = at(spec.clips.length);
+      const spokenEnd = VOICE_AT + (spec.words?.[spec.words.length - 1]?.e ?? 0);
+      this.total = Math.max(this.endStart + END, spokenEnd + 1.2);
+      return;
+    }
     let t = 0;
     this.segs = spec.clips.map((clip) => {
       const vd = clip.video && Number.isFinite(clip.video.duration) ? clip.video.duration - 0.08 : Infinity;

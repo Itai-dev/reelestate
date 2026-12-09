@@ -7806,3 +7806,40 @@ body:has(.tour-page) .site-foot {
   font-size: 13px;
   cursor: pointer;
 }
+
+/* the production crew: one run that writes, records, cuts and scores the reel */
+.crew {
+  display: grid;
+  gap: 10px;
+}
+.crew-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.crew-steps li[data-state="next"] {
+  opacity: 0.45;
+}
+.crew-steps li[data-state="now"] {
+  font-weight: 600;
+}
+.crew-steps li[data-state="done"]::after {
+  content: " ✓";
+}
+.crew-notes {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.crew-notes dt {
+  font-weight: 600;
+}
+.crew-notes dd {
+  margin: 0;
+  opacity: 0.8;
+}

@@ -64,19 +64,24 @@ type Body = {
   captions?: string[];
 };
 
-// The script follows the structure of a performance creative: hook, promise,
-// proof, a re-hook, the offer and one call to action.
-const SYSTEM = (lang: Lang, words: number, lively: boolean) => `You write the voice-over for a short ${lang === "en" ? "English" : "Hebrew"} real-estate video ad for Instagram and TikTok. The narrator is the listing agent, speaking in first person, ${lively ? "genuinely excited about this home and eager to show it" : "calm, confident and proud of this home"}. Every word also appears on screen as it is spoken.
-Language: ${lang === "en" ? "English only" : "Hebrew only, everyday spoken Israeli Hebrew the way a good agent talks, no niqqud"}. About ${words} words in total, never more.
-Structure, in this order:
-1. HOOK (first sentence, up to seven words): stops the scroll. Name the single most desirable thing about this home, as a bold claim, a question or a "wait until you see" line. Never open with a greeting or with the room count alone.
-2. PROMISE (one short sentence): what the viewer is about to see and why it is worth staying.
-3. PROOF (one short sentence per room, in the given order): a benefit the buyer will feel there, not a feature list. Concrete and visual. Vary the sentence length.
-4. RE-HOOK (once, in the middle): a short question or "and that's not all" line that keeps them watching.
-5. OFFER (only from the facts given): the price or the strongest fact, said briefly. No invented urgency or scarcity.
-6. CALL TO ACTION (last sentence): one clear action, taken from the call to action given.
-Rules: no invented facts (no sizes, prices or features that were not given), no emojis, no hashtags, no stage directions, no brackets, no section names. Write numbers as words. ${lively ? "Use exclamation marks where the excitement is real." : ""}
-Return ONLY JSON: {"text": "..."}`;
+// The script is made the way a performance crew would make it: the creative
+// lead picks the angle and the hook, the director gives every shot its line, and
+// the editor's notes say how it is cut. One line per shot keeps the voice on the
+// picture: the reel cuts to a shot when its line begins.
+const SYSTEM = (lang: Lang, shots: number, lively: boolean) => `You are the production crew behind a short ${lang === "en" ? "English" : "Hebrew"} real-estate video ad for Instagram and TikTok, built to convert: a performance creative lead, a director and an editor. The narrator is the listing agent, in first person, ${lively ? "genuinely excited about this home and eager to show it" : "calm, confident and proud of this home"}. Every word also appears on screen as it is spoken.
+Language of everything you write: ${lang === "en" ? "English" : "everyday spoken Israeli Hebrew, the way a good agent talks, no niqqud"}.
+
+The video has ${shots} shots, in a fixed order. Write exactly ${shots} lines, one per shot, spoken while that shot is on screen, and then one closing line spoken over the end card. A line must be about what its shot shows.
+- Line 1 (first shot): the HOOK and nothing else before it: up to seven words that stop the scroll, naming the most desirable thing about this home as a bold claim, a question or a "wait until you see" line; never a greeting, never the room count alone. Then a few words on the first shot. At most ten words in the line.
+- Every other shot line: PROOF. One benefit the buyer will feel in that room, concrete and visual, not a feature list. Four to eight words. Vary the length.
+- One line in the middle starts with a RE-HOOK: a short question or an "and that's not all" opener.
+- Closing line: the OFFER from the facts given (the price, said briefly, if there is one; no invented urgency) and then ONE call to action. At most twelve words.
+Rules: no invented facts (no sizes, prices or features that were not given), no emojis, no hashtags, no brackets, no stage directions. Write numbers as words. ${lively ? "Exclamation marks where the excitement is real." : ""}
+
+Also return, each as one short sentence for the client to read: "angle" (creative lead: who this ad speaks to and the single selling idea), "director" (how the shots carry the story), "editor" (how it is cut and paced), and "music": the one of afro, deep, amapiano, cinematic that fits this home and audience.
+Return ONLY JSON: {"angle": "...", "lines": ["...", "..."], "closing": "...", "director": "...", "editor": "...", "music": "deep"}`;
+
+const spokenWords = (line: string) => line.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w.replace(/\[[^\]]*\]/g, ""))).length;
 
 // Writes the narration for a reel (or takes the user's text) and reads it aloud.
 export async function POST(req: Request) {
@@ -90,7 +95,6 @@ export async function POST(req: Request) {
   const voice: VoiceId = b.voice && b.voice in VOICES ? b.voice : "f";
   const { lively } = VOICES[voice];
   const name = VOICES[voice][lang === "en" ? "en" : "he"];
-  const seconds = Math.min(90, Math.max(8, Number(b.seconds) || 20));
 
   let genId: string | null = null;
   if (gate.user) {
@@ -103,10 +107,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    let text = typeof b.text === "string" ? b.text.trim().slice(0, 1200) : "";
-    if (!text) {
-      // spoken pace, leaving the last seconds of the end card quiet
-      const words = Math.max(12, Math.round((seconds - 4.5) * (lang === "en" ? 2.4 : 1.9)));
+    // one line per shot and a closing line; the user can edit them and record again
+    const shots = Math.min(30, (b.rooms ?? []).length);
+    let lines = typeof b.text === "string" ? b.text.split(/\n+/).map((l) => l.replace(/\[[^\]]*\]/g, "").trim()).filter(Boolean).slice(0, 40) : [];
+    let crew: { angle: string; director: string; editor: string; music: string } | null = null;
+    if (!lines.length) {
       const rooms = (b.rooms ?? []).slice(0, 30);
       const prompt = [
         `Property: ${b.info?.name || "-"}`,
@@ -114,26 +119,37 @@ export async function POST(req: Request) {
         `Price line: ${b.info?.price || "-"}`,
         `Call to action: ${b.info?.cta || "-"}`,
         `Brand: ${b.brand?.name || "-"}; tone: ${b.brand?.tone || "-"}; vibe: ${(b.brand?.vibe ?? []).join(", ") || "-"}`,
-        `Rooms in order, with the line shown on screen: ${rooms.map((r, i) => `${i + 1}. ${r}${b.captions?.[i] ? ` (${b.captions[i]})` : ""}`).join("; ") || "-"}`,
-        `Length of the reel: ${Math.round(seconds)} seconds.`,
+        `Shots in order: ${rooms.map((r, i) => `${i + 1}. ${r}${b.captions?.[i] ? ` (${b.captions[i]})` : ""}`).join("; ") || "-"}`,
       ].join("\n");
-      const r = await askJson<{ text?: string }>(SYSTEM(lang, words, lively), prompt);
-      text = String(r.text ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 1200);
-      if (!text) throw new Error(t("לא הצלחנו לכתוב קריינות", "We couldn't write the narration"));
+      const r = await askJson<{ angle?: string; lines?: string[]; closing?: string; director?: string; editor?: string; music?: string }>(SYSTEM(lang, Math.max(1, shots), lively), prompt);
+      const clean = (x: unknown) => String(x ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
+      lines = [...(Array.isArray(r.lines) ? r.lines : []).map(clean), clean(r.closing)].filter(Boolean);
+      if (!lines.length) throw new Error(t("לא הצלחנו לכתוב קריינות", "We couldn't write the narration"));
+      crew = { angle: clean(r.angle), director: clean(r.director), editor: clean(r.editor), music: ["afro", "deep", "amapiano", "cinematic"].includes(String(r.music)) ? String(r.music) : "deep" };
     }
+    const text = lines.join("\n").slice(0, 1500);
     // delivery cues the model acts on without reading aloud: an agent who is excited to show the home
-    const spoken = lively
-      ? text
-          .split(/(?<=[.!?])\s+/)
-          .map((line, i, all) => (i === 0 || /!$/.test(line) ? `[excited] ${line}` : i === all.length - 1 ? `[confident] ${line}` : line))
-          .join(" ")
-      : text;
+    const spoken = lines.map((line, i) => (!lively ? line : i === 0 || /!/.test(line) ? `[excited] ${line}` : i === lines.length - 1 ? `[confident] ${line}` : line)).join(" ");
     const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
     const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
     const url = data?.audio?.url;
     if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
+    const words = wordsOf(data.timestamps);
+    // when each line begins: the reel cuts to a shot as its line starts, and to the end card on the closing line
+    let cuts: number[] | null = null;
+    if (shots > 0 && lines.length === shots + 1) {
+      const counts = lines.map(spokenWords);
+      if (counts.reduce((a, c) => a + c, 0) === words.length) {
+        let at = 0;
+        cuts = counts.map((c) => {
+          const s = words[at]?.s ?? 0;
+          at += c;
+          return s;
+        });
+      }
+    }
     if (genId) await supabaseAdmin().from("re_generations").update({ request_id: res.requestId, status: "done", updated_at: new Date().toISOString() } as never).eq("id", genId);
-    return Response.json({ text, url, words: wordsOf(data.timestamps) });
+    return Response.json({ text, url, words, cuts, crew });
   } catch (e) {
     const msg = errorMessage(e, t);
     if (genId) await supabaseAdmin().rpc("re_refund_generation" as never, { p_gen: genId, p_error: msg } as never);

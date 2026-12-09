@@ -148,12 +148,13 @@ export async function startTourImage(body: { kind: TourKey; imageUrl: string; ro
 
 // Narration: the text is written for the reel (or taken as edited) and read aloud by ElevenLabs.
 export type SpokenWord = { w: string; s: number; e: number };
-export async function makeVoice(body: unknown): Promise<{ text: string; blob: Blob; words: SpokenWord[] }> {
+export type Crew = { angle: string; director: string; editor: string; music: string };
+export async function makeVoice(body: unknown): Promise<{ text: string; blob: Blob; words: SpokenWord[]; cuts: number[] | null; crew: Crew | null }> {
   const r = await fetch("/api/voice", { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) });
-  const { text, url, words } = await json<{ text: string; url: string; words?: SpokenWord[] }>(r);
+  const { text, url, words, cuts, crew } = await json<{ text: string; url: string; words?: SpokenWord[]; cuts?: number[] | null; crew?: Crew | null }>(r);
   const a = await fetch(`/api/media?url=${encodeURIComponent(url)}`, { headers: headers() });
   if (!a.ok) throw new ApiError(t("ההקלטה לא ירדה", "The recording couldn't be downloaded"));
-  return { text, blob: await a.blob(), words: words ?? [] };
+  return { text, blob: await a.blob(), words: words ?? [], cuts: cuts ?? null, crew: crew ?? null };
 }
 
 // Music from Suno to fit the reel. Takes a minute or two.

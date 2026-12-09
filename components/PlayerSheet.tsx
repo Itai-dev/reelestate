@@ -20,6 +20,7 @@ type Props = {
   musicUrl?: string;
   voiceUrl?: string;
   words?: SpokenWord[];
+  cuts?: number[];
   onClose: () => void;
 };
 
@@ -110,6 +111,7 @@ export default function PlayerSheet(p: Props) {
           textStyle: p.settings.textStyle ?? "bold",
           lang,
           words: p.words,
+          cuts: p.cuts,
         });
         player = new ReelPlayer(reel, p.musicUrl, p.voiceUrl);
         player.onTime = (x) => setT(x);

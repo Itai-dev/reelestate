@@ -39,6 +39,7 @@ import {
   writeScript,
   makeVoice,
   type SpokenWord,
+  type Crew,
   makeMusic,
   type Action,
   startGeneration,
@@ -76,7 +77,7 @@ type Files = {
   voice?: string;
 };
 type VoiceBy = "f" | "m" | "f2" | "m2";
-type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; voiceText?: string; voiceBy?: VoiceBy; voiceWords?: SpokenWord[]; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
+type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; voiceText?: string; voiceBy?: VoiceBy; voiceWords?: SpokenWord[]; voiceCuts?: { for: string; at: number[] } | null; crew?: Crew | null; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
 const NO_FILES = (): Files => ({ img: {}, vid: {}, vidSrc: {}, tour: {}, tourSrc: {} });
 
 // Empties the browser copy of the current project (its photos, clips, logo and music).
@@ -141,6 +142,10 @@ export default function Studio() {
   const [voiceText, setVoiceText] = useState("");
   const [voiceBy, setVoiceBy] = useState<VoiceBy>("f");
   const [voiceWords, setVoiceWords] = useState<SpokenWord[]>([]);
+  // when the narration reaches each shot's line, for the shots it was written for
+  const [voiceCuts, setVoiceCuts] = useState<{ for: string; at: number[] } | null>(null);
+  const [crew, setCrew] = useState<Crew | null>(null);
+  const [crewStep, setCrewStep] = useState(0); // 1 creative, 2 director, 3 voice, 4 editor
   const [sounding, setSounding] = useState<"" | "music" | "voice">("");
   const [adding, setAdding] = useState(0);
   const [player, setPlayer] = useState(false);
@@ -288,6 +293,8 @@ export default function Studio() {
         if (saved.voiceText) setVoiceText(saved.voiceText);
         if (saved.voiceBy) setVoiceBy(saved.voiceBy);
         if (vo && saved.voiceWords) setVoiceWords(saved.voiceWords);
+        if (vo && saved.voiceCuts) setVoiceCuts(saved.voiceCuts);
+        if (saved.crew) setCrew(saved.crew);
         await tourApi.open(saved.tour);
       }
       setHydrated(true);
@@ -302,12 +309,12 @@ export default function Studio() {
   const latest = useRef<Saved | null>(null);
   useEffect(() => {
     if (!hydrated) return;
-    latest.current = { shots, info, settings, musicName: music?.name, voiceText, voiceBy, voiceWords, brand, tour, savedAt: Date.now(), files: files.current };
+    latest.current = { shots, info, settings, musicName: music?.name, voiceText, voiceBy, voiceWords, voiceCuts, crew, brand, tour, savedAt: Date.now(), files: files.current };
     const id = setTimeout(async () => {
       if ((await load<string>("projectId")) === pid.current) save("project", latest.current);
     }, 400);
     return () => clearTimeout(id);
-  }, [hydrated, shots, info, settings, music, voiceText, voiceBy, voiceWords, brand, tour]);
+  }, [hydrated, shots, info, settings, music, voiceText, voiceBy, voiceWords, voiceCuts, crew, brand, tour]);
   useEffect(() => {
     const flush = () => {
       if (latest.current && document.visibilityState === "hidden") save("project", latest.current);
@@ -630,9 +637,10 @@ export default function Studio() {
     else setNotice(e instanceof Error ? e.message : fallback);
   };
   // rewrite: a new text is written for the reel; otherwise the text in the box is read as it is
-  const createVoice = async (rewrite: boolean) => {
-    if (sounding) return;
+  const createVoice = async (rewrite: boolean): Promise<Crew | null> => {
+    if (sounding) return null;
     setSounding("voice");
+    let made: Crew | null = null;
     try {
       const list = shotsRef.current;
       const r = await makeVoice({
@@ -648,6 +656,9 @@ export default function Studio() {
       setVoice({ blob: r.blob, url: URL.createObjectURL(r.blob) });
       setVoiceText(r.text);
       setVoiceWords(r.words);
+      setVoiceCuts(r.cuts ? { for: list.map((x) => x.id).join(","), at: r.cuts } : null);
+      if (r.crew) setCrew(r.crew);
+      made = r.crew;
       dirty.current.voice = true;
       save("voice", r.blob);
       refreshMe();
@@ -655,12 +666,30 @@ export default function Studio() {
       soundError(e, t("לא הצלחנו ליצור קריינות", "We couldn't create the narration"));
     }
     setSounding("");
+    return made;
   };
-  const createMusic = async () => {
+  // The whole crew in one go: the script shot by shot, the recording, then music picked for it.
+  const produce = async () => {
+    if (sounding) return;
+    setCrewStep(1);
+    const tick = setTimeout(() => setCrewStep((x) => (x === 1 ? 2 : x)), 2500);
+    const tock = setTimeout(() => setCrewStep((x) => (x === 2 ? 3 : x)), 6000);
+    const made = await createVoice(true);
+    clearTimeout(tick);
+    clearTimeout(tock);
+    if (made) {
+      setCrewStep(4);
+      const genre = made.music as Settings["musicGenre"];
+      setSettings((x) => ({ ...x, musicGenre: genre }));
+      await createMusic(genre);
+    }
+    setCrewStep(0);
+  };
+  const createMusic = async (genre?: Settings["musicGenre"]) => {
     if (sounding) return;
     setSounding("music");
     try {
-      const r = await makeMusic({ genre: settingsRef.current.musicGenre ?? (settingsRef.current.textStyle === "calm" ? "cinematic" : "deep"), style: settingsRef.current.textStyle ?? "bold", vibe: brand?.vibe, photoStyle: brand?.photoStyle, seconds: reelSeconds() });
+      const r = await makeMusic({ genre: genre ?? settingsRef.current.musicGenre ?? (settingsRef.current.textStyle === "calm" ? "cinematic" : "deep"), style: settingsRef.current.textStyle ?? "bold", vibe: brand?.vibe, photoStyle: brand?.photoStyle, seconds: reelSeconds() });
       if (musicRef.current) URL.revokeObjectURL(musicRef.current.url);
       setMusic({ blob: r.blob, url: URL.createObjectURL(r.blob), name: t("מוזיקה שנוצרה לסרטון", "Music made for this reel") });
       dirty.current.music = true;
@@ -1417,7 +1446,7 @@ export default function Studio() {
                             <option value="amapiano">{t("אמפיאנו", "Amapiano")}</option>
                             <option value="cinematic">{t("סינמטי", "Cinematic")}</option>
                           </select>
-                          <button type="button" className="btn btn-outline btn-small" disabled={!!sounding || !shots.length} onClick={createMusic}>
+                          <button type="button" className="btn btn-outline btn-small" disabled={!!sounding || !shots.length} onClick={() => createMusic()}>
                             {sounding === "music" ? <span className="spinner" /> : null}
                             {sounding === "music" ? t("יוצר, כדקה…", "Creating, about a minute…") : t("יצירה ב-AI", "Create with AI")}
                           </button>
@@ -1425,6 +1454,42 @@ export default function Studio() {
                         )}
                       </span>
                     </div>
+                    {live && (
+                      <div className="field crew">
+                        <div className="toggle">
+                          <span>
+                            <b>{t("צוות ההפקה", "The production crew")}</b>
+                            <small>{t("קריאייטיב פרפורמנס, במאי ועורך, כולם AI: הוק שעוצר גלילה, שורה לכל שוט, חיתוך על המילים, כתוביות ומוזיקה", "A performance creative, a director and an editor, all AI: a scroll-stopping hook, a line per shot, cuts on the words, captions and music")}</small>
+                          </span>
+                          <button type="button" className="btn btn-primary btn-small" disabled={!!sounding || !!crewStep || !shots.length} onClick={produce}>
+                            {crewStep ? <span className="spinner" /> : null}
+                            {crewStep ? t("הצוות עובד…", "The crew is working…") : crew ? t("הפקה מחדש", "Produce again") : t("הפקה מלאה", "Full production")}
+                          </button>
+                        </div>
+                        {crewStep > 0 && (
+                          <ol className="crew-steps">
+                            {[
+                              t("קריאייטיב: זווית מכירה והוק", "Creative: the selling angle and the hook"),
+                              t("במאי: שורה לכל שוט", "Director: a line for every shot"),
+                              t("קריינות: המתווך מקליט", "Narration: the agent records"),
+                              t("עורך: חיתוך על המילים ומוזיקה", "Editor: cuts on the words, and music"),
+                            ].map((x, i) => (
+                              <li key={i} data-state={crewStep > i + 1 ? "done" : crewStep === i + 1 ? "now" : "next"}>{x}</li>
+                            ))}
+                          </ol>
+                        )}
+                        {crew && !crewStep && (
+                          <dl className="crew-notes">
+                            <dt>{t("קריאייטיב", "Creative")}</dt>
+                            <dd>{crew.angle}</dd>
+                            <dt>{t("במאי", "Director")}</dt>
+                            <dd>{crew.director}</dd>
+                            <dt>{t("עורך", "Editor")}</dt>
+                            <dd>{crew.editor}</dd>
+                          </dl>
+                        )}
+                      </div>
+                    )}
                     {live && (
                       <div className="field narration">
                         <div className="toggle">
@@ -1447,6 +1512,7 @@ export default function Studio() {
                                   URL.revokeObjectURL(voice.url);
                                   setVoice(null);
                                   setVoiceWords([]);
+                                  setVoiceCuts(null);
                                   remove("voice");
                                 }}
                               >
@@ -1467,7 +1533,8 @@ export default function Studio() {
                                 <span>{t("כתוביות שעוקבות אחרי הקריינות, מילה אחרי מילה", "Captions that follow the narration, word by word")}</span>
                               </label>
                             )}
-                            <textarea rows={3} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} aria-label={t("טקסט הקריינות", "Narration text")} />
+                            <small className="fine">{t("שורה לכל שוט לפי הסדר, והשורה האחרונה למסך הסיום. כך הקריינות נשארת על התמונה.", "One line per shot, in order, and the last line for the end card. That keeps the voice on the picture.")}</small>
+                            <textarea rows={7} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} aria-label={t("טקסט הקריינות", "Narration text")} />
                             <div className="narration-row">
                               <audio controls src={voice?.url} preload="none" />
                               <button type="button" className="link" disabled={!!sounding || !voiceText.trim()} onClick={() => createVoice(false)}>
@@ -1629,6 +1696,7 @@ export default function Studio() {
           musicUrl={music?.url}
           voiceUrl={voice?.url}
           words={voice && settings.wordCaptions !== false ? voiceWords : undefined}
+          cuts={voice && voiceCuts && voiceCuts.for === shots.map((x) => x.id).join(",") ? voiceCuts.at : undefined}
           onClose={() => setPlayer(false)}
         />
       )}
