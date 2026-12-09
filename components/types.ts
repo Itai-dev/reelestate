@@ -38,6 +38,7 @@ export type Settings = {
   model: ModelKey;
   labels: boolean;
   logoOnClips?: boolean;
+  musicGenre?: "afro" | "deep" | "amapiano" | "cinematic"; // the sound of music made for the reel
   wordCaptions?: boolean; // with a narration: its words as captions (default on)
   textStyle?: "bold" | "calm";
 };

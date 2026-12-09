@@ -18,12 +18,16 @@ const API = "https://api.sunoapi.org/api/v1";
 const MODEL = process.env.SUNO_MODEL || "V6";
 const auth = () => ({ authorization: `Bearer ${process.env.SUNO_API_KEY}` });
 
-const MOODS: Record<string, string> = {
-  bold: "upbeat modern pop-electronic with a confident beat, bright plucks and warm bass",
-  calm: "calm cinematic piano with soft strings and a slow, airy pulse, quiet luxury",
+// The sounds short property videos ride on now: afro house leads, with deep
+// house and amapiano behind it; cinematic stays for quiet, high-end listings.
+const GENRES: Record<string, string> = {
+  afro: "Afro house instrumental at 122 BPM: rolling organic percussion with shakers and congas, deep warm sub bass, a plucked marimba and kalimba hook, wide airy pads, sunset rooftop mood, stylish and aspirational",
+  deep: "Deep house instrumental at 120 BPM: four-on-the-floor kick, round groovy bassline, lush electric-piano chords, crisp hi-hats and claps, filtered pads, sleek golden-hour lounge mood",
+  amapiano: "Amapiano instrumental at 112 BPM: signature log-drum bass, shakers, jazzy piano chords, a laid-back confident bounce, warm and stylish",
+  cinematic: "Modern cinematic instrumental at 85 BPM: a minimal piano motif, soft pads, tight percussion that builds into a swell, quiet luxury",
 };
 
-type Body = { style?: string; vibe?: string[]; photoStyle?: string; seconds?: number };
+type Body = { genre?: string; style?: string; vibe?: string[]; photoStyle?: string; seconds?: number };
 type Track = { audio_url?: string; source_audio_url?: string; stream_audio_url?: string; title?: string; duration?: number };
 type Info = { code?: number; msg?: string; data?: { status?: string; errorMessage?: string; response?: { sunoData?: Track[] } } };
 
@@ -41,12 +45,13 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as Body | null;
   const seconds = Math.min(120, Math.max(15, Math.round(Number(b?.seconds) || 30) + 4));
   const vibe = (Array.isArray(b?.vibe) ? b!.vibe : []).filter((v) => typeof v === "string").slice(0, 6).join(", ");
+  const genre = GENRES[b?.genre ?? ""] ?? GENRES[b?.style === "calm" ? "cinematic" : "afro"];
   const style = [
-    "Instrumental background music for a real-estate property video, no vocals, no lyrics",
-    MOODS[b?.style === "calm" ? "calm" : "bold"],
+    genre,
+    "the kind of track a creator would pick for a property tour reel, with a memorable hook rather than stock background music",
+    "no vocals, no lyrics",
     vibe ? `brand mood: ${vibe}` : "",
-    typeof b?.photoStyle === "string" ? `matches visuals that are: ${b.photoStyle.slice(0, 200)}` : "",
-    "the beat starts in the first second, steady energy, clear rhythm for quick cuts, gentle ending",
+    "the groove starts in the first second and holds, gentle ending",
   ].filter(Boolean).join(". ").slice(0, 900);
 
   let genId: string | null = null;

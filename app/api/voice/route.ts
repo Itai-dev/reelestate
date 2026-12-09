@@ -12,12 +12,13 @@ export const maxDuration = 60;
 
 // ElevenLabs, through fal. v3 is the model that reads Hebrew.
 const TTS = process.env.VOICE_MODEL || "fal-ai/elevenlabs/tts/eleven-v3";
-// Two lively voices for reels and two calmer ones.
+// Hebrew is read by native Israeli voices from the ElevenLabs library (an
+// English-born voice reads Hebrew with an accent); English by ElevenLabs' own.
 const VOICES = {
-  f: { name: "Laura", lively: true },
-  m: { name: "Liam", lively: true },
-  f2: { name: "Sarah", lively: false },
-  m2: { name: "George", lively: false },
+  f: { he: "PhPWomYAknMwwIN7FAh0", en: "Laura", lively: true }, // Sarah, storyteller for social content
+  m: { he: "PBHwEnXdzx0yfhIO2UCH", en: "Liam", lively: true }, // Dorian, young and expressive
+  f2: { he: "nuuc5IxOF8nXjwigOQWK", en: "Sarah", lively: false }, // Shani, warm and professional
+  m2: { he: "ZiofZHcEBTn5sRySe5h8", en: "George", lively: false }, // Nimrod, warm and confident
 } as const;
 type VoiceId = keyof typeof VOICES;
 
@@ -79,7 +80,8 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b) return Response.json({ error: t("בקשה חסרה", "Incomplete request") }, { status: 400 });
   const voice: VoiceId = b.voice && b.voice in VOICES ? b.voice : "f";
-  const { name, lively } = VOICES[voice];
+  const { lively } = VOICES[voice];
+  const name = VOICES[voice][lang === "en" ? "en" : "he"];
   const seconds = Math.min(90, Math.max(8, Number(b.seconds) || 20));
 
   let genId: string | null = null;
@@ -111,9 +113,7 @@ export async function POST(req: Request) {
       text = String(r.text ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 1200);
       if (!text) throw new Error(t("לא הצלחנו לכתוב קריינות", "We couldn't write the narration"));
     }
-    // a delivery cue the model acts on without reading it, and a looser, more expressive read
-    const spoken = lively && !text.startsWith("[") ? `[excited] ${text}` : text;
-    const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
+    const res = await fal().subscribe(TTS, { input: { text, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.4 : 0.5 } as never });
     const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
     const url = data?.audio?.url;
     if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));

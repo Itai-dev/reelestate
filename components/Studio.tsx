@@ -660,7 +660,7 @@ export default function Studio() {
     if (sounding) return;
     setSounding("music");
     try {
-      const r = await makeMusic({ style: settingsRef.current.textStyle ?? "bold", vibe: brand?.vibe, photoStyle: brand?.photoStyle, seconds: reelSeconds() });
+      const r = await makeMusic({ genre: settingsRef.current.musicGenre ?? (settingsRef.current.textStyle === "calm" ? "cinematic" : "afro"), style: settingsRef.current.textStyle ?? "bold", vibe: brand?.vibe, photoStyle: brand?.photoStyle, seconds: reelSeconds() });
       if (musicRef.current) URL.revokeObjectURL(musicRef.current.url);
       setMusic({ blob: r.blob, url: URL.createObjectURL(r.blob), name: t("מוזיקה שנוצרה לסרטון", "Music made for this reel") });
       dirty.current.music = true;
@@ -1410,10 +1410,18 @@ export default function Studio() {
                           {music ? t("החלפה", "Replace") : t("העלאה", "Upload")}
                         </label>
                         {live && (
+                          <>
+                          <select className="voice-pick" value={settings.musicGenre ?? (settings.textStyle === "calm" ? "cinematic" : "afro")} onChange={(e) => setSettings((x) => ({ ...x, musicGenre: e.target.value as Settings["musicGenre"] }))} aria-label={t("סגנון מוזיקה", "Music style")}>
+                            <option value="afro">{t("אפרו האוס", "Afro house")}</option>
+                            <option value="deep">{t("דיפ האוס", "Deep house")}</option>
+                            <option value="amapiano">{t("אמפיאנו", "Amapiano")}</option>
+                            <option value="cinematic">{t("סינמטי", "Cinematic")}</option>
+                          </select>
                           <button type="button" className="btn btn-outline btn-small" disabled={!!sounding || !shots.length} onClick={createMusic}>
                             {sounding === "music" ? <span className="spinner" /> : null}
                             {sounding === "music" ? t("יוצר, כדקה…", "Creating, about a minute…") : t("יצירה ב-AI", "Create with AI")}
                           </button>
+                          </>
                         )}
                       </span>
                     </div>
@@ -1426,10 +1434,10 @@ export default function Studio() {
                           </span>
                           <span className="music">
                             <select className="voice-pick" value={voiceBy} onChange={(e) => setVoiceBy(e.target.value as VoiceBy)} aria-label={t("קול", "Voice")}>
-                              <option value="f">{t("קריינית אנרגטית", "Woman, lively")}</option>
-                              <option value="m">{t("קריין אנרגטי", "Man, lively")}</option>
-                              <option value="f2">{t("קריינית רגועה", "Woman, calm")}</option>
-                              <option value="m2">{t("קריין רגוע", "Man, calm")}</option>
+                              <option value="f">{t("שרה · קריינית אנרגטית", "Woman, lively")}</option>
+                              <option value="m">{t("דוריאן · קריין אנרגטי", "Man, lively")}</option>
+                              <option value="f2">{t("שני · קריינית רגועה", "Woman, calm")}</option>
+                              <option value="m2">{t("נמרוד · קריין רגוע", "Man, calm")}</option>
                             </select>
                             {voice && (
                               <button
