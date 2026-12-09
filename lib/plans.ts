@@ -62,6 +62,9 @@ export const CREDITS_PER_EDIT: Record<EditKey, number> = { edit720: 1, edit1080:
 
 // Credits charged for one interior render.
 export const CREDITS_PER_RENDER = 1;
+// A narration track (ElevenLabs) and a music track (Suno) for a reel.
+export const CREDITS_PER_VOICE = 1;
+export const CREDITS_PER_MUSIC = 1;
 
 // Credits charged for one image of the interactive tour: a 360° panorama, one
 // lighting of it, or the close view the camera approach ends on.

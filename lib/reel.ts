@@ -51,6 +51,8 @@ export const FONT_UI = '"Rubik", "Heebo", system-ui, sans-serif';
 const XF = 0.6; // crossfade between clips
 const END = 3.6; // end card length
 const INTRO_END = 3.2;
+const VOICE_AT = 0.5; // the narration starts just after the first frame
+const DUCK = 0.28; // music level under the narration
 
 type Seg = { start: number; len: number; clip: ReelClip };
 
@@ -625,12 +627,15 @@ export class ReelPlayer {
   private raf = 0;
   private clockStart = 0;
   private clockT = 0;
-  private audio?: { el: HTMLAudioElement; ctx: AudioContext; gain: GainNode; dest?: MediaStreamAudioDestinationNode };
+  // music loops under the whole reel; the narration plays once from VOICE_AT and the music ducks under it
+  private audio?: { ctx: AudioContext; out: GainNode; el?: HTMLAudioElement; gain?: GainNode; voice?: HTMLAudioElement; dest?: MediaStreamAudioDestinationNode };
+  private duck = 1;
   private endResolve?: () => void;
 
   constructor(
     readonly reel: Reel,
     private musicUrl?: string,
+    private voiceUrl?: string,
   ) {
     reel.sync(0, false);
     reel.render(0);
@@ -640,17 +645,28 @@ export class ReelPlayer {
   }
 
   private ensureAudio() {
-    if (!this.musicUrl || this.audio) return;
+    if ((!this.musicUrl && !this.voiceUrl) || this.audio) return;
     try {
-      const el = new Audio(this.musicUrl);
-      el.preload = "auto";
-      el.loop = true;
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
-      const src = ctx.createMediaElementSource(el);
-      const gain = ctx.createGain();
-      src.connect(gain).connect(ctx.destination);
-      this.audio = { el, ctx, gain };
+      const out = ctx.createGain();
+      out.connect(ctx.destination);
+      this.audio = { ctx, out };
+      if (this.musicUrl) {
+        const el = new Audio(this.musicUrl);
+        el.preload = "auto";
+        el.loop = true;
+        const gain = ctx.createGain();
+        ctx.createMediaElementSource(el).connect(gain).connect(out);
+        this.audio.el = el;
+        this.audio.gain = gain;
+      }
+      if (this.voiceUrl) {
+        const voice = new Audio(this.voiceUrl);
+        voice.preload = "auto";
+        ctx.createMediaElementSource(voice).connect(out);
+        this.audio.voice = voice;
+      }
     } catch {
       this.audio = undefined;
     }
@@ -661,16 +677,42 @@ export class ReelPlayer {
     return clamp(Math.min(t / 0.6, (total - t) / 1.8));
   }
 
+  // Keeps the narration in step with the reel's clock.
+  private syncVoice(start: boolean) {
+    const v = this.audio?.voice;
+    if (!v) return;
+    const at = this.t - VOICE_AT;
+    const inside = at >= 0 && at < (v.duration || Infinity) - 0.05;
+    if (!inside || !this.playing) {
+      if (!v.paused) v.pause();
+      return;
+    }
+    if (start || v.paused) {
+      v.currentTime = at;
+      v.play().catch(() => {});
+    }
+  }
+
+  private voiceOn() {
+    const v = this.audio?.voice;
+    if (!v) return false;
+    const at = this.t - VOICE_AT;
+    return at >= -0.3 && at < (v.duration || 0) + 0.2;
+  }
+
   play() {
     if (this.playing) return;
     if (this.t >= this.reel.total - 0.05) this.t = 0;
     this.ensureAudio();
     if (this.audio) {
       this.audio.ctx.resume().catch(() => {});
-      this.audio.el.currentTime = this.t % (this.audio.el.duration || Infinity) || 0;
-      this.audio.el.play().catch(() => {});
+      if (this.audio.el) {
+        this.audio.el.currentTime = this.t % (this.audio.el.duration || Infinity) || 0;
+        this.audio.el.play().catch(() => {});
+      }
     }
     this.playing = true;
+    this.syncVoice(true);
     this.clockStart = performance.now();
     this.clockT = this.t;
     this.onState?.(true);
@@ -681,7 +723,8 @@ export class ReelPlayer {
     if (!this.playing) return;
     this.playing = false;
     cancelAnimationFrame(this.raf);
-    this.audio?.el.pause();
+    this.audio?.el?.pause();
+    this.audio?.voice?.pause();
     this.reel.sync(this.t, false);
     this.onState?.(false);
   }
@@ -690,7 +733,8 @@ export class ReelPlayer {
     this.t = clamp(t, 0, this.reel.total);
     this.clockStart = performance.now();
     this.clockT = this.t;
-    if (this.audio) this.audio.el.currentTime = this.t;
+    if (this.audio?.el) this.audio.el.currentTime = this.t % (this.audio.el.duration || Infinity) || 0;
+    this.syncVoice(true);
     this.reel.sync(this.t, this.playing);
     this.reel.render(this.t);
     this.onTime?.(this.t);
@@ -713,13 +757,19 @@ export class ReelPlayer {
         this.t = 0;
         this.clockStart = now;
         this.clockT = 0;
-        if (this.audio) this.audio.el.currentTime = 0;
+        if (this.audio?.el) this.audio.el.currentTime = 0;
+        this.syncVoice(true);
       } else {
         this.pause();
         return;
       }
     }
-    if (this.audio) this.audio.gain.gain.value = this.audioGain(this.t);
+    if (this.audio) {
+      this.syncVoice(false);
+      // ease the music down while the narrator speaks
+      this.duck += ((this.voiceOn() ? DUCK : 1) - this.duck) * 0.08;
+      if (this.audio.gain) this.audio.gain.gain.value = this.audioGain(this.t) * this.duck;
+    }
     this.reel.sync(this.t, true);
     this.reel.render(this.t);
     this.onTime?.(this.t);
@@ -730,7 +780,8 @@ export class ReelPlayer {
     this.pause();
     this.reel.pauseAll();
     if (this.audio) {
-      this.audio.el.pause();
+      this.audio.el?.pause();
+      this.audio.voice?.pause();
       this.audio.ctx.close().catch(() => {});
     }
   }
@@ -745,7 +796,7 @@ export class ReelPlayer {
     if (this.audio) {
       if (!this.audio.dest) {
         this.audio.dest = this.audio.ctx.createMediaStreamDestination();
-        this.audio.gain.connect(this.audio.dest);
+        this.audio.out.connect(this.audio.dest);
       }
       this.audio.dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
     }

@@ -18,6 +18,7 @@ type Props = {
   logo?: Blob;
   brand?: Brand | null;
   musicUrl?: string;
+  voiceUrl?: string;
   onClose: () => void;
 };
 
@@ -108,7 +109,7 @@ export default function PlayerSheet(p: Props) {
           textStyle: p.settings.textStyle ?? "bold",
           lang,
         });
-        player = new ReelPlayer(reel, p.musicUrl);
+        player = new ReelPlayer(reel, p.musicUrl, p.voiceUrl);
         player.onTime = (x) => setT(x);
         player.onState = (x) => setPlaying(x);
         playerRef.current = player;

@@ -37,6 +37,8 @@ import {
   startEdit,
   understand,
   writeScript,
+  makeVoice,
+  makeMusic,
   type Action,
   startGeneration,
   uploadImage,
@@ -70,8 +72,9 @@ type Files = {
   tourSrc: Record<string, string>;
   logo?: string;
   music?: string;
+  voice?: string;
 };
-type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
+type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; voiceText?: string; voiceBy?: "f" | "m"; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
 const NO_FILES = (): Files => ({ img: {}, vid: {}, vidSrc: {}, tour: {}, tourSrc: {} });
 
 // Empties the browser copy of the current project (its photos, clips, logo and music).
@@ -84,6 +87,7 @@ async function clearLocal() {
   if (saved?.tour) for (const k of tourKeys(saved.tour)) await remove(localKey(k));
   await remove("logo");
   await remove("music");
+  await remove("voice");
   await remove("project");
 }
 
@@ -109,6 +113,7 @@ async function importCloud(c: CloudProject) {
   );
   if (files.logo) await save("logo", await cloudDownload(files.logo).catch(() => null));
   if (files.music) await save("music", await cloudDownload(files.music).catch(() => null));
+  if (files.voice) await save("voice", await cloudDownload(files.voice).catch(() => null));
   await save("project", { ...d, shots, files, savedAt: new Date(c.updated_at).getTime() });
 }
 
@@ -130,6 +135,10 @@ export default function Studio() {
   const [media, setMedia] = useState<Media>({});
   const [logo, setLogo] = useState<{ blob: Blob; url: string } | null>(null);
   const [music, setMusic] = useState<{ blob: Blob; url: string; name: string } | null>(null);
+  const [voice, setVoice] = useState<{ blob: Blob; url: string } | null>(null);
+  const [voiceText, setVoiceText] = useState("");
+  const [voiceBy, setVoiceBy] = useState<"f" | "m">("f");
+  const [sounding, setSounding] = useState<"" | "music" | "voice">("");
   const [adding, setAdding] = useState(0);
   const [player, setPlayer] = useState(false);
   const [pw, setPw] = useState("");
@@ -165,6 +174,8 @@ export default function Studio() {
   logoRef.current = logo;
   const musicRef = useRef(music);
   musicRef.current = music;
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
   const downloading = useRef(new Set<string>());
   const downloadedFrom = useRef(new Map<string, string>()); // shot id -> clip url already saved locally
   const polling = useRef(false);
@@ -173,7 +184,7 @@ export default function Studio() {
   const [cloud, setCloud] = useState<"off" | "saving" | "saved" | "error">("off");
   const pid = useRef("");
   const files = useRef<Files>(NO_FILES());
-  const dirty = useRef({ logo: false, music: false });
+  const dirty = useRef({ logo: false, music: false, voice: false });
 
   // the interactive tour: made here so it keeps going while its sheet is closed
   const tourApi = useTour({
@@ -269,6 +280,10 @@ export default function Studio() {
         if (lg) setLogo({ blob: lg, url: URL.createObjectURL(lg) });
         const mu = await load<Blob>("music");
         if (mu) setMusic({ blob: mu, url: URL.createObjectURL(mu), name: saved.musicName ?? t("מוזיקה", "Music") });
+        const vo = await load<Blob>("voice");
+        if (vo) setVoice({ blob: vo, url: URL.createObjectURL(vo) });
+        if (saved.voiceText) setVoiceText(saved.voiceText);
+        if (saved.voiceBy) setVoiceBy(saved.voiceBy);
         await tourApi.open(saved.tour);
       }
       setHydrated(true);
@@ -283,12 +298,12 @@ export default function Studio() {
   const latest = useRef<Saved | null>(null);
   useEffect(() => {
     if (!hydrated) return;
-    latest.current = { shots, info, settings, musicName: music?.name, brand, tour, savedAt: Date.now(), files: files.current };
+    latest.current = { shots, info, settings, musicName: music?.name, voiceText, voiceBy, brand, tour, savedAt: Date.now(), files: files.current };
     const id = setTimeout(async () => {
       if ((await load<string>("projectId")) === pid.current) save("project", latest.current);
     }, 400);
     return () => clearTimeout(id);
-  }, [hydrated, shots, info, settings, music, brand, tour]);
+  }, [hydrated, shots, info, settings, music, voiceText, voiceBy, brand, tour]);
   useEffect(() => {
     const flush = () => {
       if (latest.current && document.visibilityState === "hidden") save("project", latest.current);
@@ -456,6 +471,11 @@ export default function Studio() {
           dirty.current.music = false;
         }
         if (!musicRef.current) f.music = undefined;
+        if (voiceRef.current && (dirty.current.voice || !f.voice)) {
+          f.voice = await cloudUpload(`${base}/voice`, voiceRef.current.blob);
+          dirty.current.voice = false;
+        }
+        if (!voiceRef.current) f.voice = undefined;
         const l = latest.current;
         const first = shotsRef.current[0];
         await saveProject({
@@ -478,7 +498,7 @@ export default function Studio() {
     };
     const t = setTimeout(run, 2000);
     return () => clearTimeout(t);
-  }, [hydrated, user, shots, info, settings, brand, media, logo, music, tour]);
+  }, [hydrated, user, shots, info, settings, brand, media, logo, music, voice, tour]);
 
   // ---------- brand ----------
   const setLogoBlob = (blob: Blob) => {
@@ -594,6 +614,57 @@ export default function Studio() {
       setNotice(e instanceof Error ? e.message : t("לא הצלחנו לכתוב טקסטים", "We couldn't write the text"));
     }
     setWriting(false);
+  };
+
+  // ---------- sound: narration (ElevenLabs) and music (Suno) ----------
+  const reelSeconds = () => {
+    const n = shotsRef.current.length;
+    return Math.max(8, n * PACES[settingsRef.current.pace].seconds - Math.max(0, n - 1) * 0.6 + 3.6);
+  };
+  const soundError = (e: unknown, fallback: string) => {
+    if (e instanceof ApiError && e.code === "no_credits") setNotice(t("נגמרו הקרדיטים. אפשר להוסיף בעמוד המחירים.", "You're out of credits. You can add more on the pricing page."));
+    else setNotice(e instanceof Error ? e.message : fallback);
+  };
+  // rewrite: a new text is written for the reel; otherwise the text in the box is read as it is
+  const createVoice = async (rewrite: boolean) => {
+    if (sounding) return;
+    setSounding("voice");
+    try {
+      const list = shotsRef.current;
+      const r = await makeVoice({
+        text: rewrite ? "" : voiceText.trim(),
+        voice: voiceBy,
+        seconds: reelSeconds(),
+        info: { name: info.name, location: info.location, price: info.price, cta: info.cta },
+        brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
+        rooms: list.map((s) => (s.room === "other" ? t("חלל", "Space") : label(lang, ROOMS.find((x) => x.id === s.room)!))),
+        captions: list.map((s) => s.caption ?? ""),
+      });
+      if (voiceRef.current) URL.revokeObjectURL(voiceRef.current.url);
+      setVoice({ blob: r.blob, url: URL.createObjectURL(r.blob) });
+      setVoiceText(r.text);
+      dirty.current.voice = true;
+      save("voice", r.blob);
+      refreshMe();
+    } catch (e) {
+      soundError(e, t("לא הצלחנו ליצור קריינות", "We couldn't create the narration"));
+    }
+    setSounding("");
+  };
+  const createMusic = async () => {
+    if (sounding) return;
+    setSounding("music");
+    try {
+      const r = await makeMusic({ style: settingsRef.current.textStyle ?? "bold", vibe: brand?.vibe, photoStyle: brand?.photoStyle, seconds: reelSeconds() });
+      if (musicRef.current) URL.revokeObjectURL(musicRef.current.url);
+      setMusic({ blob: r.blob, url: URL.createObjectURL(r.blob), name: t("מוזיקה שנוצרה לסרטון", "Music made for this reel") });
+      dirty.current.music = true;
+      save("music", r.blob);
+      refreshMe();
+    } catch (e) {
+      soundError(e, t("לא הצלחנו ליצור מוזיקה", "We couldn't create the music"));
+    }
+    setSounding("");
   };
 
   // ---------- one-line changes ----------
@@ -1333,8 +1404,58 @@ export default function Studio() {
                           />
                           {music ? t("החלפה", "Replace") : t("העלאה", "Upload")}
                         </label>
+                        {live && (
+                          <button type="button" className="btn btn-outline btn-small" disabled={!!sounding || !shots.length} onClick={createMusic}>
+                            {sounding === "music" ? <span className="spinner" /> : null}
+                            {sounding === "music" ? t("יוצר, כדקה…", "Creating, about a minute…") : t("יצירה ב-AI", "Create with AI")}
+                          </button>
+                        )}
                       </span>
                     </div>
+                    {live && (
+                      <div className="field narration">
+                        <div className="toggle">
+                          <span>
+                            <b>{t("קריינות", "Narration")}</b>
+                            <small>{voice ? t("קריינות מוכנה, מתנגנת מעל המוזיקה", "Narration is ready and plays over the music") : t("קריין שמלווה את הסיור, בקול אנושי", "A narrator walks through the home, in a human voice")}</small>
+                          </span>
+                          <span className="music">
+                            <span className="seg seg-voice">
+                              <button type="button" aria-pressed={voiceBy === "f"} onClick={() => setVoiceBy("f")}>{t("קריינית", "Woman")}</button>
+                              <button type="button" aria-pressed={voiceBy === "m"} onClick={() => setVoiceBy("m")}>{t("קריין", "Man")}</button>
+                            </span>
+                            {voice && (
+                              <button
+                                type="button"
+                                className="link"
+                                onClick={() => {
+                                  URL.revokeObjectURL(voice.url);
+                                  setVoice(null);
+                                  remove("voice");
+                                }}
+                              >
+                                {t("הסרה", "Remove")}
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-outline btn-small" disabled={!!sounding || !shots.length} onClick={() => createVoice(true)}>
+                              {sounding === "voice" ? <span className="spinner" /> : null}
+                              {sounding === "voice" ? t("מקליט…", "Recording…") : voice ? t("כתיבה והקלטה מחדש", "Rewrite and record") : t("יצירת קריינות", "Create narration")}
+                            </button>
+                          </span>
+                        </div>
+                        {(voice || voiceText) && (
+                          <>
+                            <textarea rows={3} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} aria-label={t("טקסט הקריינות", "Narration text")} />
+                            <div className="narration-row">
+                              <audio controls src={voice?.url} preload="none" />
+                              <button type="button" className="link" disabled={!!sounding || !voiceText.trim()} onClick={() => createVoice(false)}>
+                                {t("הקלטה מחדש של הטקסט הזה", "Record this text again")}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {live && (
@@ -1484,6 +1605,7 @@ export default function Studio() {
           logo={logo?.blob}
           brand={brand}
           musicUrl={music?.url}
+          voiceUrl={voice?.url}
           onClose={() => setPlayer(false)}
         />
       )}

@@ -145,3 +145,29 @@ export async function startTourImage(body: { kind: TourKey; imageUrl: string; ro
   const r = await fetch("/api/tour", { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) });
   return json(r);
 }
+
+// Narration: the text is written for the reel (or taken as edited) and read aloud by ElevenLabs.
+export async function makeVoice(body: unknown): Promise<{ text: string; blob: Blob }> {
+  const r = await fetch("/api/voice", { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) });
+  const { text, url } = await json<{ text: string; url: string }>(r);
+  const a = await fetch(`/api/media?url=${encodeURIComponent(url)}`, { headers: headers() });
+  if (!a.ok) throw new ApiError(t("ההקלטה לא ירדה", "The recording couldn't be downloaded"));
+  return { text, blob: await a.blob() };
+}
+
+// Music from Suno to fit the reel. Takes a minute or two.
+export async function makeMusic(body: unknown, alive: () => boolean = () => true): Promise<{ blob: Blob; title: string }> {
+  const r = await fetch("/api/music", { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) });
+  const { id } = await json<{ id: string }>(r);
+  for (let i = 0; i < 90 && alive(); i++) {
+    await new Promise((res) => setTimeout(res, 4000));
+    const st = await json<{ status: "working" | "done" | "error"; error?: string; title?: string }>(await fetch(`/api/music?id=${encodeURIComponent(id)}`, { headers: headers() }));
+    if (st.status === "error") throw new ApiError(st.error || t("יצירת המוזיקה נכשלה", "The music couldn't be created"));
+    if (st.status === "done") {
+      const a = await fetch(`/api/music?id=${encodeURIComponent(id)}&file=1`, { headers: headers() });
+      if (!a.ok) throw new ApiError(t("המוזיקה לא ירדה", "The music couldn't be downloaded"));
+      return { blob: await a.blob(), title: st.title || "" };
+    }
+  }
+  throw new ApiError(t("לקח יותר מדי זמן", "It took too long"));
+}
