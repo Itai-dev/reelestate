@@ -37,6 +37,7 @@ export type ReelSpec = {
   logo?: ImageBitmap;
   layout: "full" | "split";
   labels: boolean;
+  logoOnClips?: boolean; // keep the logo in the corner over the clips; by default it shows on the end card only
   clipSeconds: number;
   look?: ReelLook;
   textStyle?: "bold" | "calm";
@@ -365,7 +366,7 @@ export class Reel {
     ctx.fillStyle = g;
     ctx.fillRect(0, H * 0.45, W, H * 0.55);
 
-    if (spec.logo) {
+    if (spec.logo && spec.logoOnClips) {
       ctx.globalAlpha = clamp((this.endStart - t) / 0.4);
       this.logoPlate(edge, sf.top, 22 * u, 6 * u, undefined, !rtl);
       ctx.globalAlpha = 1;
@@ -405,7 +406,7 @@ export class Reel {
     const onScreen = this.active(t).filter((a) => a.seg.clip.render);
     if (onScreen.length) {
       ctx.globalAlpha = Math.max(...onScreen.map((a) => a.alpha));
-      this.text(this.tr("הדמיה להמחשה בלבד", "Render for illustration only"), edge, sf.top + (spec.logo ? 13 : 3) * u, 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
+      this.text(this.tr("הדמיה להמחשה בלבד", "Render for illustration only"), edge, sf.top + (spec.logo && spec.logoOnClips ? 13 : 3) * u, 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
       ctx.globalAlpha = 1;
     }
 

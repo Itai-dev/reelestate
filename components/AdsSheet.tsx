@@ -71,6 +71,7 @@ export default function AdsSheet(p: Props) {
           logo,
           layout: "full",
           labels: true,
+          logoOnClips: true,
           clipSeconds: PACES[p.settings.pace].seconds,
           look,
           textStyle: p.settings.textStyle ?? "bold",

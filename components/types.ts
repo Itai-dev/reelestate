@@ -37,6 +37,7 @@ export type Settings = {
   pace: Pace;
   model: ModelKey;
   labels: boolean;
+  logoOnClips?: boolean;
   textStyle?: "bold" | "calm";
 };
 

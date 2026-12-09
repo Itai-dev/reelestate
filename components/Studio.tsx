@@ -1289,6 +1289,15 @@ export default function Studio() {
                       </span>
                       <input type="checkbox" role="switch" checked={settings.labels} onChange={(e) => setSettings({ ...settings, labels: e.target.checked })} />
                     </label>
+                    {logo && (
+                      <label className="toggle">
+                        <span>
+                          <b>{t("לוגו לאורך הסרטון", "Logo throughout the video")}</b>
+                          <small>{t("כבוי: הלוגו מופיע רק במסך הסיום", "Off: the logo shows on the end card only")}</small>
+                        </span>
+                        <input type="checkbox" role="switch" checked={!!settings.logoOnClips} onChange={(e) => setSettings({ ...settings, logoOnClips: e.target.checked })} />
+                      </label>
+                    )}
                     <div className="toggle">
                       <span>
                         <b>{t("מוזיקה", "Music")}</b>

@@ -102,6 +102,7 @@ export default function PlayerSheet(p: Props) {
           logo,
           layout: p.settings.layout,
           labels: p.settings.labels,
+          logoOnClips: p.settings.logoOnClips,
           clipSeconds: PACES[p.settings.pace].seconds,
           look,
           textStyle: p.settings.textStyle ?? "bold",
