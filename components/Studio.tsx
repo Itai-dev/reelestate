@@ -645,6 +645,7 @@ export default function Studio() {
       const list = shotsRef.current;
       const r = await makeVoice({
         text: rewrite ? "" : voiceText.trim(),
+        avoid: rewrite && (crew || voiceText) ? `angle: ${crew?.angle ?? "-"}; music: ${crew?.music ?? "-"}; script: ${voiceText.replace(/\n/g, " / ")}` : undefined,
         voice: voiceBy,
         seconds: reelSeconds(),
         info: { name: info.name, location: info.location, price: info.price, cta: info.cta },

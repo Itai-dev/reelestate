@@ -62,6 +62,7 @@ type Body = {
   brand?: { name?: string; tone?: string; vibe?: string[] } | null;
   rooms?: string[];
   captions?: string[];
+  avoid?: string; // the angle and hook of the version being replaced, so the next one is a different creative
 };
 
 // The script is made the way a performance crew would make it: the creative
@@ -71,15 +72,23 @@ type Body = {
 const SYSTEM = (lang: Lang, shots: number, lively: boolean) => `You are the production crew behind a short ${lang === "en" ? "English" : "Hebrew"} real-estate video ad for Instagram and TikTok, built to convert: a performance creative lead, a director and an editor. The narrator is the listing agent, in first person, ${lively ? "genuinely excited about this home and eager to show it" : "calm, confident and proud of this home"}. Every word also appears on screen as it is spoken.
 Language of everything you write: ${lang === "en" ? "English" : "everyday spoken Israeli Hebrew, the way a good agent talks, no niqqud"}.
 
+First pick ONE creative format and build the whole script in it:
+- "question": a question the viewer answers yes to, then the home as the answer.
+- "day": a day in this home, shot by shot, in the present tense (morning coffee here, dinner there, the evening on the balcony).
+- "reasons": a numbered countdown of reasons to want this home, one per shot.
+- "secret": the agent shows what listings never show, like a tip between friends.
+- "price": lead with what this budget gets you here, then prove it room by room.
+The format changes the wording of every line, not just the first.
+
 The video has ${shots} shots, in a fixed order. Write exactly ${shots} lines, one per shot, spoken while that shot is on screen, and then one closing line spoken over the end card. A line must be about what its shot shows.
 - Line 1 (first shot): the HOOK and nothing else before it: up to seven words that stop the scroll, naming the most desirable thing about this home as a bold claim, a question or a "wait until you see" line; never a greeting, never the room count alone. Then a few words on the first shot. At most ten words in the line.
 - Every other shot line: PROOF. One benefit the buyer will feel in that room, concrete and visual, not a feature list. Four to eight words. Vary the length.
-- One line in the middle starts with a RE-HOOK: a short question or an "and that's not all" opener.
+- One line in the middle starts with a RE-HOOK in the words of the chosen format (the next reason, the next moment of the day, a short question); avoid the stock phrase "and that's not all".
 - Closing line: the OFFER from the facts given (the price, said briefly, if there is one; no invented urgency) and then ONE call to action. At most twelve words.
 Rules: no invented facts (no sizes, prices or features that were not given), no emojis, no hashtags, no brackets, no stage directions. Write numbers as words. ${lively ? "Exclamation marks where the excitement is real." : ""}
 
 Also return, each as one short sentence for the client to read: "angle" (creative lead: who this ad speaks to and the single selling idea), "director" (how the shots carry the story), "editor" (how it is cut and paced), and "music": the one of afro, deep, amapiano, cinematic that fits this home and audience.
-Return ONLY JSON: {"angle": "...", "lines": ["...", "..."], "closing": "...", "director": "...", "editor": "...", "music": "deep"}`;
+Return ONLY JSON: {"format": "day", "angle": "...", "lines": ["...", "..."], "closing": "...", "director": "...", "editor": "...", "music": "deep"}`;
 
 const spokenWords = (line: string) => line.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w.replace(/\[[^\]]*\]/g, ""))).length;
 
@@ -120,8 +129,11 @@ export async function POST(req: Request) {
         `Call to action: ${b.info?.cta || "-"}`,
         `Brand: ${b.brand?.name || "-"}; tone: ${b.brand?.tone || "-"}; vibe: ${(b.brand?.vibe ?? []).join(", ") || "-"}`,
         `Shots in order: ${rooms.map((r, i) => `${i + 1}. ${r}${b.captions?.[i] ? ` (${b.captions[i]})` : ""}`).join("; ") || "-"}`,
-      ].join("\n");
-      const r = await askJson<{ angle?: string; lines?: string[]; closing?: string; director?: string; editor?: string; music?: string }>(SYSTEM(lang, Math.max(1, shots), lively), prompt);
+        typeof b.avoid === "string" && b.avoid.trim()
+          ? `A version already exists; make a completely different creative: another audience or selling idea, a different creative format from the list, another type of hook, different wording in every line, and other music. The existing version: ${b.avoid.slice(0, 500)}`
+          : "",
+      ].filter(Boolean).join("\n");
+      const r = await askJson<{ format?: string; angle?: string; lines?: string[]; closing?: string; director?: string; editor?: string; music?: string }>(SYSTEM(lang, Math.max(1, shots), lively), prompt);
       const clean = (x: unknown) => String(x ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
       lines = [...(Array.isArray(r.lines) ? r.lines : []).map(clean), clean(r.closing)].filter(Boolean);
       if (!lines.length) throw new Error(t("לא הצלחנו לכתוב קריינות", "We couldn't write the narration"));
