@@ -157,13 +157,13 @@ export async function cloneVoice(file: Blob): Promise<string> {
   return (await json<{ id: string }>(r)).id;
 }
 
-export type Crew = { angle: string; director: string; editor: string; music: string };
+export type Crew = { angle: string; director: string; editor: string; music: string; check?: { edited: boolean; fixes: string[]; heard: number | null } };
 export async function makeVoice(body: unknown): Promise<{ text: string; blob: Blob; words: SpokenWord[]; cuts: number[] | null; crew: Crew | null }> {
   const r = await fetch("/api/voice", { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) });
-  const { text, url, words, cuts, crew } = await json<{ text: string; url: string; words?: SpokenWord[]; cuts?: number[] | null; crew?: Crew | null }>(r);
+  const { text, url, words, cuts, crew, check } = await json<{ text: string; url: string; words?: SpokenWord[]; cuts?: number[] | null; crew?: Crew | null; check?: Crew["check"] }>(r);
   const a = await fetch(`/api/media?url=${encodeURIComponent(url)}`, { headers: headers() });
   if (!a.ok) throw new ApiError(t("ההקלטה לא ירדה", "The recording couldn't be downloaded"));
-  return { text, blob: await a.blob(), words: words ?? [], cuts: cuts ?? null, crew: crew ?? null };
+  return { text, blob: await a.blob(), words: words ?? [], cuts: cuts ?? null, crew: crew ? { ...crew, check } : null };
 }
 
 // Music from Suno to fit the reel. Takes a minute or two.

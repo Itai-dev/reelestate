@@ -1111,6 +1111,9 @@ export default function Studio() {
               ) : (
                 <>
                   {adding > 0 && <Thinking compact lines={[t(`מוסיף ${adding} תמונות`, `Adding ${pl(adding, "photo", "photos")}`), t("מקטין ומיישר אותן", "Resizing and straightening them")]} />}
+                  {shots.length >= 3 && !shots.some((x) => x.room === "exterior" || x.room === "area") && (
+                    <p className="fine">{t("חסרים הבניין והסביבה. סרטון שפותח בחזית הבניין וברחוב מוכר טוב יותר: הוסיפו תמונה של הבניין מבחוץ ותמונה מהשכונה, או צרו להן הדמיה.", "The building and its surroundings are missing. A video that opens on the facade and the street sells better: add a photo of the building from outside and one of the neighbourhood, or render them.")}</p>
+                  )}
                   <div className="toolbar">
                     <span>{t(`${shots.length} חללים, לפי סדר ההופעה בסרטון`, `${pl(shots.length, "space", "spaces")}, in the order they appear in the video`)}</span>
                     <span className="toolbar-links">
@@ -1504,10 +1507,11 @@ export default function Studio() {
                             {[
                               t("קריאייטיב: זווית מכירה והוק", "Creative: the selling angle and the hook"),
                               t("במאי: שורה לכל שוט", "Director: a line for every shot"),
-                              t("קריינות: המתווך מקליט", "Narration: the agent records"),
+                              t("עורך לשון: בדיקת העברית, מילה במילה", "Language editor: the Hebrew is checked, word by word"),
+                              t("קריינות: המתווך מקליט, ומאזינים להקלטה", "Narration: the agent records, and the take is listened to"),
                               t("עורך: חיתוך על המילים ומוזיקה", "Editor: cuts on the words, and music"),
                             ].map((x, i) => (
-                              <li key={i} data-state={crewStep > i + 1 ? "done" : crewStep === i + 1 ? "now" : "next"}>{x}</li>
+                              <li key={i} data-state={crewStep > [1, 2, 3, 3, 4][i] || (i === 2 && crewStep === 3) ? "done" : crewStep === [1, 2, 3, 3, 4][i] ? "now" : "next"}>{x}</li>
                             ))}
                           </ol>
                         )}
@@ -1519,6 +1523,15 @@ export default function Studio() {
                             <dd>{crew.director}</dd>
                             <dt>{t("עורך", "Editor")}</dt>
                             <dd>{crew.editor}</dd>
+                            {crew.check && (
+                              <>
+                                <dt>{t("עורך לשון", "Language editor")}</dt>
+                                <dd>
+                                  {crew.check.edited ? (crew.check.fixes.length ? t(`תוקנו ${crew.check.fixes.length} ניסוחים: ${crew.check.fixes.join(" · ")}`, `${crew.check.fixes.length} fixes: ${crew.check.fixes.join(" · ")}`) : t("העברית נבדקה, לא נדרשו תיקונים.", "Checked, nothing to fix.")) : t("הבדיקה לא רצה הפעם.", "The check did not run this time.")}
+                                  {crew.check.heard !== null ? t(` בהאזנה חוזרת להקלטה זוהו ${crew.check.heard}% מהמילים.`, ` Listening back, ${crew.check.heard}% of the words were heard.`) : ""}
+                                </dd>
+                              </>
+                            )}
                           </dl>
                         )}
                       </div>

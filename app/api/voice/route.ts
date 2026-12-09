@@ -8,7 +8,7 @@ import { makeT, type Lang } from "@/lib/i18n";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 // ElevenLabs, through fal. v3 is the model that reads Hebrew.
 const OWN_TTS = process.env.OWN_VOICE_MODEL || "fal-ai/minimax/speech-2.6-hd"; // reads in a cloned voice
@@ -85,6 +85,7 @@ The format changes the wording of every line, not just the first.
 
 The video has ${shots} shots, in a fixed order. Write exactly ${shots} lines, one per shot, spoken while that shot is on screen, and then one closing line spoken over the end card. A line must be about what its shot shows.
 - Line 1 (first shot): the HOOK and nothing else before it: up to seven words that stop the scroll, naming the most desirable thing about this home as a bold claim, a question or a "wait until you see" line; never a greeting, never the room count alone. Then a few words on the first shot. At most ten words in the line.
+- A shot of the building, the street or the neighbourhood: speak about the building and the area, using only the location and facts given.
 - Every other shot line: PROOF. One benefit the buyer will feel in that room, concrete and visual, not a feature list. Four to eight words. Vary the length.
 - One line in the middle starts with a RE-HOOK in the words of the chosen format (the next reason, the next moment of the day, a short question); avoid the stock phrase "and that's not all".
 - Closing line: the OFFER from the facts given (the price, said briefly, if there is one; no invented urgency) and then ONE call to action. At most twelve words.
@@ -92,6 +93,39 @@ Rules: no invented facts (no sizes, prices or features that were not given), no 
 
 Also return, each as one short sentence for the client to read: "angle" (creative lead: who this ad speaks to and the single selling idea), "director" (how the shots carry the story), "editor" (how it is cut and paced), and "music": the one of afro, deep, amapiano, cinematic that fits this home and audience.
 Return ONLY JSON: {"format": "day", "angle": "...", "lines": ["...", "..."], "closing": "...", "director": "...", "editor": "...", "music": "deep"}`;
+
+// A second pair of eyes on the Hebrew: a language editor reads every line before it is recorded.
+const EDITOR_MODEL = process.env.HEBREW_EDITOR_MODEL || "anthropic/claude-sonnet-5.5";
+const EDITOR = `You are a senior Hebrew copy editor at an Israeli advertising agency. You receive the lines of a real-estate video ad, to be read aloud by a narrator and shown as captions. Fix every line so a native Israeli reader finds nothing wrong with it:
+- grammar, gender and number agreement, prepositions, definite articles;
+- wording that sounds translated or that no Israeli would say; replace it with the natural idiom;
+- abbreviations, acronyms and gershayim: write the words in full;
+- the text is read by a speech engine without niqqud: where a word is likely to be misread (a heteronym, a rare word, a foreign name), use an unambiguous synonym or rephrase;
+- spelling in standard ktiv male, correct punctuation.
+Keep the meaning, the tone, the order, the number of lines and roughly the length of each line. Do not add facts. Leave a line that is already right exactly as it is.
+Return ONLY JSON: {"lines": ["..."], "fixes": ["short Hebrew note for each change: what was wrong"]}`;
+
+const bare = (w: string) => w.normalize("NFKD").replace(/[\u0591-\u05C7]/g, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+// How much of the script is heard back, in order, when the recording is transcribed.
+function heardShare(script: string[], heard: string[]) {
+  const a = script.map(bare).filter(Boolean);
+  const b = heard.map(bare).filter(Boolean);
+  if (!a.length) return 1;
+  const row = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const keep = row[j];
+      row[j] = a[i - 1] === b[j - 1] ? prev + 1 : Math.max(row[j], row[j - 1]);
+      prev = keep;
+    }
+  }
+  return row[b.length] / a.length;
+}
+async function listen(url: string, lang: Lang) {
+  const heard = await fal().subscribe(LISTEN, { input: { audio_url: url, language_code: lang === "en" ? "eng" : "heb", tag_audio_events: false, diarize: false } as never });
+  return ((heard.data as { words?: { text?: string; start?: number; end?: number; type?: string }[] })?.words ?? []).filter((w) => w.type === "word" && w.text);
+}
 
 const spokenWords = (line: string) => line.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w.replace(/\[[^\]]*\]/g, ""))).length;
 
@@ -124,6 +158,9 @@ export async function POST(req: Request) {
     const shots = Math.min(30, (b.rooms ?? []).length);
     let lines = typeof b.text === "string" ? b.text.split(/\n+/).map((l) => l.replace(/\[[^\]]*\]/g, "").trim()).filter(Boolean).slice(0, 40) : [];
     let crew: { angle: string; director: string; editor: string; music: string } | null = null;
+    let fixes: string[] = [];
+    let edited_ = false;
+    let heard: number | null = null;
     if (!lines.length) {
       const rooms = (b.rooms ?? []).slice(0, 30);
       const prompt = [
@@ -141,6 +178,21 @@ export async function POST(req: Request) {
       const clean = (x: unknown) => String(x ?? "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
       lines = [...(Array.isArray(r.lines) ? r.lines : []).map(clean), clean(r.closing)].filter(Boolean);
       if (!lines.length) throw new Error(t("לא הצלחנו לכתוב קריינות", "We couldn't write the narration"));
+      if (lang !== "en") {
+        // the language editor's pass; if it fails, the crew's own lines stand
+        try {
+          const e = await askJson<{ lines?: string[]; fixes?: string[] }>(EDITOR, lines.map((l, i) => `${i + 1}. ${l}`).join("\n"), EDITOR_MODEL);
+          const edited = (Array.isArray(e.lines) ? e.lines : []).map((l) => clean(String(l).replace(/^\d+\.\s*/, "")));
+          if (edited.length === lines.length && edited.every(Boolean)) {
+            fixes = (Array.isArray(e.fixes) ? e.fixes : []).map((x) => clean(x)).filter(Boolean).slice(0, 8);
+            if (edited.every((l, i) => l === lines[i])) fixes = [];
+            lines = edited;
+            edited_ = true;
+          }
+        } catch (err) {
+          console.error("hebrew editor", err);
+        }
+      }
       crew = { angle: clean(r.angle), director: clean(r.director), editor: clean(r.editor), music: ["afro", "deep", "amapiano", "cinematic"].includes(String(r.music)) ? String(r.music) : "deep" };
     }
     const text = lines.join("\n").slice(0, 1500);
@@ -155,18 +207,30 @@ export async function POST(req: Request) {
       url = (tts.data as { audio?: { url?: string } })?.audio?.url;
       if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
       requestId = tts.requestId;
-      const heard = await fal().subscribe(LISTEN, { input: { audio_url: url, language_code: lang === "en" ? "eng" : "heb", tag_audio_events: false, diarize: false } as never });
-      const said = ((heard.data as { words?: { text?: string; start?: number; end?: number; type?: string }[] })?.words ?? []).filter((w) => w.type === "word" && w.text);
+      const said = await listen(url, lang);
       const script = lines.flatMap((l) => l.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)));
       // the captions show the script's own spelling whenever the words line up
+      heard = heardShare(script, said.map((x) => String(x.text)));
       words = said.map((w, i) => ({ w: said.length === script.length ? script[i] : String(w.text), s: Number(w.start) || 0, e: Number(w.end) || 0 }));
     } else {
-      const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
-      const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
-      url = data?.audio?.url;
-      if (!url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
-      requestId = res.requestId;
-      words = wordsOf(data.timestamps);
+      // record, then listen back: if too little of the script is heard in the recording, record once more and keep the better take
+      const script = lines.flatMap((l) => l.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)));
+      const take = async () => {
+        const res = await fal().subscribe(TTS, { input: { text: spoken, voice: name, language_code: lang, timestamps: true, stability: lively ? 0.3 : 0.5 } as never });
+        const data = res.data as { audio?: { url?: string }; timestamps?: Stamps };
+        if (!data?.audio?.url) throw new Error(t("לא התקבלה הקלטה", "No recording came back"));
+        const share = await listen(data.audio.url, lang).then((w) => heardShare(script, w.map((x) => String(x.text)))).catch(() => null);
+        return { url: data.audio.url, words: wordsOf(data.timestamps), requestId: res.requestId, share };
+      };
+      let best = await take();
+      if (best.share !== null && best.share < 0.85) {
+        const again = await take().catch(() => null);
+        if (again && (again.share ?? 0) > best.share) best = again;
+      }
+      url = best.url;
+      requestId = best.requestId;
+      words = best.words;
+      heard = best.share;
     }
     // when each line begins: the reel cuts to a shot as its line starts, and to the end card on the closing line
     let cuts: number[] | null = null;
@@ -185,7 +249,7 @@ export async function POST(req: Request) {
       }
     }
     if (genId) await supabaseAdmin().from("re_generations").update({ request_id: requestId, status: "done", updated_at: new Date().toISOString() } as never).eq("id", genId);
-    return Response.json({ text, url, words, cuts, crew });
+    return Response.json({ text, url, words, cuts, crew, check: { edited: edited_, fixes, heard: heard === null ? null : Math.round(heard * 100) } });
   } catch (e) {
     const msg = errorMessage(e, t);
     if (genId) await supabaseAdmin().rpc("re_refund_generation" as never, { p_gen: genId, p_error: msg } as never);
