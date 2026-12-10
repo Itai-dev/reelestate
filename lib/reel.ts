@@ -415,9 +415,30 @@ export class Reel {
     // gentle shade at the bottom so lines read on any frame
     const g = ctx.createLinearGradient(0, H * 0.45, 0, H);
     g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(1, `rgba(0,0,0,${bold ? 0.35 : 0.5})`);
+    g.addColorStop(1, `rgba(0,0,0,${spec.stills ? 0.68 : bold ? 0.35 : 0.5})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, H * 0.45, W, H * 0.55);
+
+    // An image ad stands alone: every one carries the price and the call to action.
+    const offer = spec.stills && (info.price || info.cta) ? 13 * u : 0;
+    if (offer) {
+      const base = sf.bottom;
+      let pillW = 0;
+      if (info.cta) {
+        const px = 3.5 * u;
+        ctx.font = `700 ${px}px ${this.fUi}`;
+        pillW = Math.min(maxW * 0.55, ctx.measureText(info.cta).width + 8 * u);
+        const x = rtl ? m : right - pillW;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.roundRect(x, base - 8 * u, pillW, 8 * u, 4 * u);
+        ctx.fill();
+        this.text(info.cta, x + pillW / 2, base - 2.8 * u, px, { align: "center", color: "#17181b", weight: 700, maxW: pillW - 5 * u });
+      }
+      if (info.price) this.text(info.price, edge, base - 2.6 * u, 4.3 * u, { weight: 700, align: side, color: "#ffffff", shadow: true, maxW: maxW - pillW - 4 * u });
+      ctx.fillStyle = "rgba(255,255,255,0.35)";
+      ctx.fillRect(m, base - 10.6 * u, maxW, Math.max(1, 0.12 * u));
+    }
 
     if (spec.logo && spec.logoOnClips) {
       ctx.globalAlpha = clamp((this.endStart - t) / 0.4);
@@ -479,7 +500,7 @@ export class Reel {
         const px = (bold ? 6.4 : 5.6) * u;
         const lines = this.wrap(text, px, bold ? 700 : 500, this.fDisplay, maxW * 0.86, 2);
         const blockH = lines.length * px * (bold ? 1.52 : 1.18);
-        const y0 = sf.bottom - blockH + px;
+        const y0 = sf.bottom - offer - blockH + px;
         if (!bold) {
           ctx.fillStyle = accent;
           ctx.fillRect(rtl ? right - 7 * u : m, y0 - px - 2.4 * u, 7 * u, Math.max(3, 0.45 * u));

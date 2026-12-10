@@ -152,6 +152,7 @@ export type ViewSpace = {
   id: string;
   title: string;
   yaw: number;
+  outdoors?: boolean; // the street: part of the tour, never where a visitor lands
   links: TourLink[];
   panos: Partial<Record<TourLight, string>>; // image addresses
 };
@@ -168,7 +169,7 @@ export function viewOf(t: Tour, url: (key: string) => string | undefined): { spa
       const u = s.panos[l]?.status === "done" ? url(panoKey(s.id, l)) : undefined;
       if (u) panos[l] = u;
     }
-    if (panos.day) spaces.push({ id: s.id, title: s.title, yaw: s.yaw, links: s.links, panos });
+    if (panos.day) spaces.push({ id: s.id, title: s.title, yaw: s.yaw, outdoors: s.room === "area", links: s.links, panos });
   }
   const ids = new Set(spaces.map((s) => s.id));
   for (const s of spaces) s.links = s.links.filter((l) => ids.has(l.to));

@@ -51,7 +51,8 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
   const [draft, setDraft] = useState<TourLink[] | null>(null);
   const lightId = useId();
 
-  const space = spaces.find((s) => s.id === picked) ?? spaces[0];
+  // entering from the facade lands inside the home, not on the street
+  const space = spaces.find((s) => s.id === picked) ?? (entry ? spaces.find((s) => !s.outdoors) : undefined) ?? spaces[0];
   const lights = space ? TOUR_LIGHT_ORDER.filter((l) => space.panos[l]) : [];
   const lit: TourLight = space?.panos[light] ? light : "day";
   const url = space?.panos[lit];

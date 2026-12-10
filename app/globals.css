@@ -6920,12 +6920,16 @@ body:has(.auth) .site-foot {
 
 .ads-grid figure {
   margin: 0;
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
 .ads-grid img {
+  display: block;
   width: 100%;
+  height: auto;
   border-radius: 12px;
   background: var(--soft);
   box-shadow: 0 6px 18px rgba(40, 36, 20, 0.12);
@@ -6940,6 +6944,7 @@ body:has(.auth) .site-foot {
 }
 
 .ads-grid figcaption span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
