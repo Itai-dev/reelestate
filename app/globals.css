@@ -7928,3 +7928,64 @@ body:has(.tour-page) .site-foot {
   background: #c9a24a;
   transform: scale(1.35);
 }
+
+/* the studio: placing each space on the floor plan */
+.ts-plan {
+  display: grid;
+  gap: 10px;
+}
+
+.ts-plan h3 {
+  margin: 0;
+}
+
+.ts-plan-map {
+  position: relative;
+  max-width: 520px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.15));
+  background: #f6f2ea;
+  direction: ltr;
+}
+
+.ts-plan-map.is-placing {
+  cursor: crosshair;
+}
+
+.ts-plan-map img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ts-plan-pt {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #14171c;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+.ts-plan-pt.is-on {
+  background: #c9a24a;
+  color: #14171c;
+}
+
+/* shot sheet: the image a transition clip ends on */
+.ends { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block-start: 8px; }
+.end { inline-size: 56px; block-size: 72px; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: none; cursor: pointer; }
+.end img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+.end[aria-pressed="true"] { border-color: var(--ink, #17181b); }
+
+/* logo maker */
+.lm { display: grid; gap: 10px; margin-block-start: 8px; }
+.lm-styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lm-style { padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: #f1efea; cursor: pointer; aspect-ratio: 3 / 2; }
+.lm-style[aria-pressed="true"] { border-color: var(--ink, #17181b); box-shadow: 0 0 0 2px #fff inset; }
+.lm-style canvas { inline-size: 100%; block-size: 100%; display: block; }

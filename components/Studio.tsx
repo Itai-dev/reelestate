@@ -28,6 +28,7 @@ import { refreshMe, useMe } from "./SiteNav";
 import { load, remove, save } from "@/lib/store";
 import {
   checkGeneration,
+  startRender,
   fetchVideo,
   getConfig,
   ApiError,
@@ -60,6 +61,7 @@ import { IconCheck, IconChevron, IconFrame, IconPlay, IconPlus, IconSpark, IconF
 import { statusLine } from "./ShotCard";
 import Thinking from "./Thinking";
 import RenderSheet from "./RenderSheet";
+import LogoMaker from "./LogoMaker";
 import ChangeBar, { type Change } from "./ChangeBar";
 import { loadBrandFonts, type Brand } from "@/lib/brand";
 import { download as cloudDownload, getProject, getUser, saveProject, sb, signInWithGoogle, upload as cloudUpload, type CloudProject } from "@/lib/cloud";
@@ -395,7 +397,7 @@ export default function Studio() {
   }, [hydrated]);
 
   // A render made from the plan joins the project like a photo, marked as a render.
-  const addRender = async (file: Blob, room: RoomId) => {
+  const addRender = async (file: Blob, room: RoomId, extra?: Partial<Shot>, before?: string) => {
     const { blob, w, h } = await normalize(file);
     const id = uid();
     blobs.current.set(id, blob);
@@ -403,11 +405,58 @@ export default function Studio() {
     const url = URL.createObjectURL(blob);
     const motion = ROOMS.find((r) => r.id === room)?.motion ?? "push_in";
     setMedia((m) => ({ ...m, [id]: { img: url } }));
-    setShots((prev) => [...prev, { id, room, motion, light: "day", life: false, fx: 0.5, fy: 0.5, imgW: w, imgH: h, status: "idle", render: true }]);
+    const shot: Shot = { id, room, motion, light: "day", life: false, fx: 0.5, fy: 0.5, imgW: w, imgH: h, status: "idle", render: true, ...extra };
+    setShots((prev) => {
+      const at = before ? prev.findIndex((x) => x.id === before) : -1;
+      return at < 0 ? [...prev, shot] : [...prev.slice(0, at), shot, ...prev.slice(at)];
+    });
+    return id;
+  };
+
+  // From one photo of the building, two more shots the product sells: an
+  // architectural scale model of it, and the building site that grows into it.
+  const [deriving, setDeriving] = useState<string | null>(null);
+  const derive = async (id: string, kind: "model" | "site") => {
+    const s = shotsRef.current.find((x) => x.id === id);
+    const blob = blobs.current.get(id);
+    if (!s || !blob || deriving) return;
+    setDeriving(kind);
+    try {
+      const { w, h } = ASPECTS[settingsRef.current.aspect];
+      const ref = await uploadImage(await (await cropToFrame(blob, w, h, s.fx, s.fy)).blob());
+      const prompt =
+        kind === "model"
+          ? "A physical architectural scale model of exactly the building in the reference image: same massing, facade, balconies and proportions, built as a finely crafted white and pale wood maquette with tiny model trees. It stands alone on a clean stone plinth in a calm presentation studio with soft warm light and a plain blurred backdrop. No city around it, no other buildings, no people, no text, no logos. Photorealistic product photograph, shallow depth of field."
+          : "The same place from exactly the same camera viewpoint and framing as the reference image, but before the building was built: an active construction site on the same plot, with foundations, a concrete frame rising only a few floors, scaffolding and a tower crane. Keep the surroundings, street, sky and light of the reference unchanged. No people, no text, no logos. Photorealistic photograph.";
+      const { requestId, model } = await startRender(prompt, [ref], { "9:16": "9:16", "4:5": "3:4", "1:1": "1:1", "16:9": "16:9" }[settingsRef.current.aspect] ?? "9:16");
+      refreshMe();
+      for (let n = 0; n < 90; n++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const st = await checkGeneration(model, requestId).catch(() => null);
+        if (!st || st.status === "queued" || st.status === "rendering") continue;
+        if (st.status === "error") throw new Error(st.error);
+        const out = await fetchVideo(st.videoUrl);
+        if (kind === "model")
+          await addRender(out, s.room, {
+            motion: "orbit",
+            customPrompt:
+              "Photorealistic video of an architectural scale model on a plinth. The camera orbits slowly and smoothly around the model, shallow depth of field, soft warm studio light. Keep the model exactly as in the photo. It stays a miniature model throughout. No people, no text.",
+          });
+        else await addRender(out, s.room, { endId: id }, id);
+        setNotice(kind === "model" ? t("נוסף צילום של מודל הבניין.", "A shot of the building model was added.") : t("נוסף צילום מעבר: מאתר הבנייה לבניין הגמור.", "A transition shot was added: from the building site to the finished building."));
+        return;
+      }
+      throw new Error(t("היצירה לקחה יותר מדי זמן", "The render took too long"));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      setNotice(code === "no_credits" ? t("נגמרו הקרדיטים.", "You're out of credits.") : code === "auth" ? t("צריך להתחבר כדי ליצור הדמיה.", "Sign in to create a render.") : e instanceof Error ? e.message : t("היצירה נכשלה", "Generation failed"));
+    } finally {
+      setDeriving(null);
+    }
   };
 
   const removeShot = (id: string) => {
-    setShots((prev) => prev.filter((s) => s.id !== id));
+    setShots((prev) => prev.filter((s) => s.id !== id).map((s) => (s.endId === id ? { ...s, endId: undefined } : s)));
     const m = media[id];
     if (m) {
       URL.revokeObjectURL(m.img);
@@ -600,7 +649,11 @@ export default function Studio() {
       const { w, h } = ASPECTS[aspect];
       const cropped = await (await cropToFrame(blob, w, h, s.fx, s.fy)).blob();
       const imageUrl = await uploadImage(cropped);
-      const requestId = await startGeneration(model, imageUrl, promptOf(s, styleRef.current));
+      // A transition shot ends on another shot's image, framed the same way.
+      const end = s.endId ? shotsRef.current.find((x) => x.id === s.endId) : undefined;
+      const endBlob = end && blobs.current.get(end.id);
+      const endUrl = end && endBlob ? await uploadImage(await (await cropToFrame(endBlob, w, h, end.fx, end.fy)).blob()) : undefined;
+      const requestId = await startGeneration(model, imageUrl, promptOf(s, styleRef.current), endUrl);
       update(id, { status: "queued", requestId, modelKey: model, pendingSig: sig, position: undefined });
       refreshMe();
     } catch (e) {
@@ -1240,6 +1293,7 @@ export default function Studio() {
                     </span>
                   </label>
                 </div>
+                <LogoMaker name={info.name || brand?.name || ""} color={info.brand} onLogo={setLogoBlob} />
               </div>
             </section>
           )}
@@ -1714,6 +1768,10 @@ export default function Studio() {
           onGenerate={() => generate(shown.id)}
           onEdit={(prompt, label) => editClip(shown.id, prompt, label)}
           onPickVersion={(url) => update(shown.id, { videoUrl: url })}
+          others={shots.filter((x) => x.id !== shown.id && !x.endId).map((x) => ({ id: x.id, img: media[x.id]?.img ?? "", room: x.room }))}
+          deriving={deriving}
+          onDerive={(kind) => derive(shown.id, kind)}
+          renderCost={accounts ? t(`${CREDITS_PER_RENDER} קרדיט`, pl(CREDITS_PER_RENDER, "credit", "credits")) : ""}
           editCost={accounts ? t(`${CREDITS_PER_EDIT.edit720} קרדיט`, pl(CREDITS_PER_EDIT.edit720, "credit", "credits")) : `~$${EDITS.edit720.pricePerClip.toFixed(2)}`}
           onClose={() => setOpenShot(null)}
         />

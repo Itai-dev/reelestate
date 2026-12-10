@@ -65,6 +65,8 @@ export type TourEntry = {
 export type Tour = {
   spaces: TourSpace[];
   entry?: TourEntry;
+  // the apartment's floor plan as a map: where each space is on it, 0..1
+  plan?: { v: string; points: Record<string, [number, number]> };
   published?: boolean;
 };
 
@@ -76,6 +78,7 @@ export const panoKey = (space: string, light: TourLight) => `pano:${space}:${lig
 export const OVERVIEW = "overview";
 export const CLOSEUP = "closeup";
 export const APPROACH = "video";
+export const PLAN = "plan";
 
 export const localKey = (key: string) => `tour:${key}`;
 export const cloudName = (key: string) => `tour-${key.replace(/[^a-z0-9]+/gi, "-")}`;
@@ -115,12 +118,13 @@ export function tourFiles(t: Tour): { key: string; v: string }[] {
     .filter((x) => x.asset.status === "done")
     .map((x) => ({ key: x.key, v: x.asset.v ?? "1" }));
   if (t.entry) out.push({ key: OVERVIEW, v: `${t.entry.shot}:${t.entry.fx}:${t.entry.fy}` });
+  if (t.plan) out.push({ key: PLAN, v: t.plan.v });
   return out;
 }
 
 // Every key a tour may have used, for clearing the browser copy.
 export function tourKeys(t: Tour): string[] {
-  return [...t.spaces.flatMap((s) => TOUR_LIGHT_ORDER.map((l) => panoKey(s.id, l))), OVERVIEW, CLOSEUP, APPROACH];
+  return [...t.spaces.flatMap((s) => TOUR_LIGHT_ORDER.map((l) => panoKey(s.id, l))), OVERVIEW, CLOSEUP, APPROACH, PLAN];
 }
 
 // The same overview with the apartment marked in the same place: what was made
@@ -165,7 +169,7 @@ export type ViewPlan = { image: string; points: Record<string, [number, number]>
 
 // Only spaces whose daylight panorama exists are shown, and only labels that
 // lead to such a space.
-export function viewOf(t: Tour, url: (key: string) => string | undefined): { spaces: ViewSpace[]; entry?: ViewEntry } {
+export function viewOf(t: Tour, url: (key: string) => string | undefined): { spaces: ViewSpace[]; entry?: ViewEntry; plan?: ViewPlan } {
   const spaces: ViewSpace[] = [];
   for (const s of t.spaces) {
     const panos: ViewSpace["panos"] = {};
@@ -183,7 +187,13 @@ export function viewOf(t: Tour, url: (key: string) => string | undefined): { spa
     const video = t.entry.video?.status === "done" ? url(APPROACH) : undefined;
     entry = { overview, x: t.entry.x, y: t.entry.y, video };
   }
-  return { spaces, entry };
+  let plan: ViewPlan | undefined;
+  const image = t.plan ? url(PLAN) : undefined;
+  if (t.plan && image) {
+    const points = Object.fromEntries(Object.entries(t.plan.points).filter(([id]) => ids.has(id)));
+    if (Object.keys(points).length) plan = { image, points };
+  }
+  return { spaces, entry, plan };
 }
 
 // ---------- prompts ----------

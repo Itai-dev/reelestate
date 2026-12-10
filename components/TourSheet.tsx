@@ -8,7 +8,7 @@ import TourViewer from "./TourViewer";
 import { overviewOf, type TourApi } from "./useTour";
 import { MODELS, TOUR_IMAGES, roomById, type ModelKey } from "@/lib/presets";
 import { CREDITS_PER_CLIP, CREDITS_PER_TOUR_IMAGE } from "@/lib/plans";
-import { APPROACH, CLOSEUP, TOUR_LIGHTS, TOUR_LIGHT_ORDER, isBusy, panoKey, sameEntry, type TourAsset, type TourLight } from "@/lib/tour";
+import { APPROACH, CLOSEUP, PLAN, TOUR_LIGHTS, TOUR_LIGHT_ORDER, isBusy, panoKey, sameEntry, type TourAsset, type TourLight } from "@/lib/tour";
 import { IconCheck } from "./Icons";
 import type { Media, Shot } from "./types";
 import { useLang, useT } from "@/components/Lang";
@@ -46,6 +46,7 @@ export default function TourSheet(p: Props) {
   const [overview, setOverview] = useState<{ blob: Blob; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [placing, setPlacing] = useState<string | null>(null); // the space whose point on the plan is being set
 
   const facade = p.shots.find((s) => s.room === "exterior");
 
@@ -303,6 +304,7 @@ export default function TourSheet(p: Props) {
                 <TourViewer
                   spaces={view.spaces}
                   entry={view.entry}
+                  plan={view.plan}
                   title={p.name || undefined}
                   editable
                   wheel={false}
@@ -349,6 +351,75 @@ export default function TourSheet(p: Props) {
               )}
             </ul>
             {failed > 0 && <p className="fine">{t("יצירה שנכשלה לא מחויבת. ״ניסיון נוסף״ יוצר את החלק שוב.", "A failed generation isn't charged. “Try again” creates the part again.")}</p>}
+
+            <div className="ts-plan">
+              <h3>{t("תוכנית הדירה כמפה", "The floor plan as a map")}</h3>
+              {!tour.plan ? (
+                <>
+                  <p className="fine">{t("מעלים את תוכנית הדירה ומסמנים עליה כל חלל. בסיור היא הופכת למפה: לחיצה על נקודה מעבירה לחלל.", "Upload the apartment's floor plan and mark each space on it. In the tour it becomes a map: a click on a point takes the visitor to that space.")}</p>
+                  <label className="btn btn-outline btn-small">
+                    {t("העלאת תוכנית", "Upload a plan")}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!f) return;
+                        await p.api.setPlan(f);
+                        setPlacing(tour.spaces.find((s) => s.room !== "area" && s.room !== "lobby")?.id ?? tour.spaces[0]?.id ?? null);
+                      }}
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <p className="fine">{t("בוחרים חלל ולוחצים על המקום שלו בתוכנית. חלל בלי נקודה פשוט לא מופיע במפה.", "Choose a space, then click its place on the plan. A space without a point simply isn't on the map.")}</p>
+                  <div className="chips">
+                    {tour.spaces.map((s) => (
+                      <button key={s.id} type="button" className="chip" aria-pressed={placing === s.id} onClick={() => setPlacing(placing === s.id ? null : s.id)}>
+                        {tour.plan!.points[s.id] ? "● " : ""}
+                        {s.title}
+                      </button>
+                    ))}
+                  </div>
+                  <div
+                    className={`ts-plan-map${placing ? " is-placing" : ""}`}
+                    onClick={(e) => {
+                      if (!placing) return;
+                      const r = e.currentTarget.getBoundingClientRect();
+                      p.api.setPoint(placing, [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]);
+                      // on to the next space that has no point yet
+                      const rest = tour.spaces.filter((s) => s.id !== placing && !tour.plan!.points[s.id] && s.room !== "area" && s.room !== "lobby");
+                      setPlacing(rest[0]?.id ?? null);
+                    }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {p.api.urls[PLAN] && <img src={p.api.urls[PLAN]} alt={t("תוכנית הדירה", "The floor plan")} draggable={false} />}
+                    {tour.spaces.map((s) => {
+                      const at = tour.plan!.points[s.id];
+                      if (!at) return null;
+                      return (
+                        <span key={s.id} className={`ts-plan-pt${placing === s.id ? " is-on" : ""}`} style={{ left: `${at[0] * 100}%`, top: `${at[1] * 100}%` }}>
+                          {s.title}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <div className="row-actions">
+                    {placing && tour.plan.points[placing] && (
+                      <button type="button" className="link" onClick={() => p.api.setPoint(placing, null)}>
+                        {t("הסרת הנקודה", "Remove this point")}
+                      </button>
+                    )}
+                    <button type="button" className="link ts-remove" onClick={() => (setPlacing(null), p.api.setPlan(null))}>
+                      {t("הסרת התוכנית", "Remove the plan")}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
 
             <div className="ts-share">
               {!p.share.user ? (
