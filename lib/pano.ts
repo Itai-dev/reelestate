@@ -19,8 +19,10 @@ varying vec2 v;
 uniform sampler2D a;
 uniform sampler2D b;
 uniform float fade;
+uniform float turn;
 uniform vec2 tanHalf;
 uniform vec2 rot;
+uniform float curve;
 const float PI = 3.141592653589793;
 
 // An edge column of the image, averaged a little along its height.
@@ -49,14 +51,19 @@ vec3 look(sampler2D t, vec2 uv) {
 }
 
 void main() {
-  vec3 d = normalize(vec3(v.x * tanHalf.x, v.y * tanHalf.y, -1.0));
+  // the eye sits "curve" behind the centre of the sphere: 0 is a plain lens, 1 is stereographic,
+  // which keeps a wide view while straight lines bend a little instead of the edges stretching
+  vec3 D = vec3(v.x * tanHalf.x, v.y * tanHalf.y, -1.0 - curve);
+  float dd = dot(D, D);
+  float t = (-curve * D.z + sqrt(curve * curve * D.z * D.z - dd * (curve * curve - 1.0))) / dd;
+  vec3 d = normalize(vec3(0.0, 0.0, curve) + t * D);
   float cp = cos(rot.y), sp = sin(rot.y);
   d = vec3(d.x, d.y * cp - d.z * sp, d.y * sp + d.z * cp);
   float cy = cos(rot.x), sy = sin(rot.x);
   d = vec3(d.x * cy - d.z * sy, d.y, d.x * sy + d.z * cy);
   vec2 uv = vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
   vec3 c = look(a, uv);
-  if (fade > 0.0) c = mix(c, look(b, uv), fade);
+  if (fade > 0.0) c = mix(c, look(b, vec2(fract(uv.x + turn / (2.0 * PI)), uv.y)), fade);
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -75,6 +82,7 @@ export class PanoView {
   yaw = 0;
   pitch = 0;
   fov = 100 * RAD; // across the diagonal, so it suits both phones and wide screens
+  curve = 0; // 0: plain lens; up to 1: wide views keep their edges from stretching
   onFrame?: () => void; // after every drawn frame: reposition labels here
   onTouch?: () => void; // the first time the visitor moves the view
   wheelZoom = true;
@@ -87,6 +95,7 @@ export class PanoView {
   private fadeT = 0; // 0..1 while cross-fading, else 0
   private fadeMs = 0;
   private fadeFrom = 0;
+  private fadeTurn = 0; // how far the incoming image is turned against the current one
   private raf = 0;
   private w = 1;
   private h = 1;
@@ -114,8 +123,10 @@ export class PanoView {
   // ---------- public ----------
 
   // Shows an image. With fade (ms) it is cross-faded over the current one and the
-  // viewing direction does not change.
-  setImage(source: PanoSource, fade = 0) {
+  // viewing direction does not change. With turn, the incoming image is seen turned by that
+  // much (radians): what is straight ahead in it at yaw + turn shows where the current one is at yaw,
+  // so a step into another room keeps facing the same way; yaw moves on by turn when the fade ends.
+  setImage(source: PanoSource, fade = 0, turn = 0) {
     if (this.dead || !this.gl) return;
     if (this.fadeT > 0 || this.fadeMs) this.finishFade();
     if (!this.src[0] || fade <= 0) {
@@ -124,6 +135,7 @@ export class PanoView {
       return;
     }
     this.upload(1, source);
+    this.fadeTurn = turn;
     this.fadeMs = fade;
     this.fadeFrom = performance.now();
     this.fadeT = 0.0001;
@@ -157,21 +169,17 @@ export class PanoView {
     [y, z] = [y * c + z * s, -y * s + z * c];
     if (z > -0.05) return { x: 0, y: 0, visible: false };
     const [tx, ty] = this.tans();
-    const nx = x / -z / tx;
-    const ny = y / -z / ty;
+    const n = Math.hypot(x, y, z);
+    const k = (1 + this.curve) / (this.curve - z / n);
+    const nx = ((x / n) * k) / tx;
+    const ny = ((y / n) * k) / ty;
     return { x: ((nx + 1) / 2) * this.w, y: ((1 - ny) / 2) * this.h, visible: Math.abs(nx) < 1.15 && Math.abs(ny) < 1.15 };
   }
 
   // The direction under a point of the canvas (CSS pixels from its top left).
   unproject(px: number, py: number): { yaw: number; pitch: number } {
     const [tx, ty] = this.tans();
-    let x = ((px / this.w) * 2 - 1) * tx;
-    let y = (1 - (py / this.h) * 2) * ty;
-    let z = -1;
-    const n = Math.hypot(x, y, z);
-    x /= n;
-    y /= n;
-    z /= n;
+    let [x, y, z] = this.ray(((px / this.w) * 2 - 1) * tx, (1 - (py / this.h) * 2) * ty);
     const c = Math.cos(this.pitch), s = Math.sin(this.pitch);
     [y, z] = [y * c - z * s, y * s + z * c];
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
@@ -188,7 +196,7 @@ export class PanoView {
   }
 
   zoom(factor: number) {
-    this.fov = clamp(this.fov * factor, FOV_MIN, FOV_MAX);
+    this.fov = clamp(this.fov * factor, FOV_MIN, FOV_MAX + this.curve * 12 * RAD); // a curved lens can open wider
     this.limit();
     this.invalidate();
   }
@@ -235,7 +243,7 @@ export class PanoView {
     const loc = gl.getAttribLocation(prog, "p");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ["a", "b", "fade", "tanHalf", "rot"]) this.uni[n] = gl.getUniformLocation(prog, n);
+    for (const n of ["a", "b", "fade", "turn", "tanHalf", "rot", "curve"]) this.uni[n] = gl.getUniformLocation(prog, n);
     gl.uniform1i(this.uni.a, 0);
     gl.uniform1i(this.uni.b, 1);
     // both samplers always have something to read, even before the first image
@@ -274,10 +282,32 @@ export class PanoView {
     gl.bindTexture(gl.TEXTURE_2D, this.tex[1]);
     this.fadeT = 0;
     this.fadeMs = 0;
+    this.yaw = wrap(this.yaw + this.fadeTurn);
+    this.fadeTurn = 0;
+  }
+
+  // While a turned image fades in, the angle to add to yaw to get the new image's own yaw.
+  get turning() {
+    return this.fadeMs ? this.fadeTurn : 0;
+  }
+
+  // the direction seen through a point of the image plane
+  private ray(X: number, Y: number): [number, number, number] {
+    const k = this.curve, Dz = -1 - k;
+    const dd = X * X + Y * Y + Dz * Dz;
+    const t = (-k * Dz + Math.sqrt(k * k * Dz * Dz - dd * (k * k - 1))) / dd;
+    return [t * X, t * Y, k + t * Dz];
+  }
+
+  // the angle from the centre to a point this far along an axis of the image plane
+  private angle(X: number) {
+    const [x, , z] = this.ray(X, 0);
+    return Math.atan2(x, -z);
   }
 
   private tans(): [number, number] {
-    const t = Math.tan(this.fov / 2);
+    const h = this.fov / 2;
+    const t = (Math.sin(h) * (1 + this.curve)) / (this.curve + Math.cos(h));
     const d = Math.hypot(this.w, this.h);
     return [(t * this.w) / d, (t * this.h) / d];
   }
@@ -285,7 +315,7 @@ export class PanoView {
   // Generated panoramas are weakest straight up and straight down, so the view
   // stops before the top or bottom of the image comes into the frame.
   private limit() {
-    const vfov = 2 * Math.atan(this.tans()[1]);
+    const vfov = 2 * this.angle(this.tans()[1]);
     const max = clamp(82 * RAD - vfov / 2, 8 * RAD, 60 * RAD);
     this.pitch = clamp(this.pitch, -max, max);
   }
@@ -324,8 +354,10 @@ export class PanoView {
       const [tx, ty] = this.tans();
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       gl.uniform1f(this.uni.fade, this.fadeMs ? ease(this.fadeT) : 0);
+      gl.uniform1f(this.uni.turn, this.fadeTurn);
       gl.uniform2f(this.uni.tanHalf, tx, ty);
       gl.uniform2f(this.uni.rot, this.yaw, this.pitch);
+      gl.uniform1f(this.uni.curve, this.curve);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     this.onFrame?.();
@@ -389,8 +421,8 @@ export class PanoView {
       this.touched();
       // the picture follows the finger
       const [tx, ty] = this.tans();
-      const ky = (2 * Math.atan(tx)) / this.w;
-      const kp = (2 * Math.atan(ty)) / this.h;
+      const ky = (2 * this.angle(tx)) / this.w;
+      const kp = (2 * this.angle(ty)) / this.h;
       const now = performance.now();
       const dt = clamp(now - this.lastMove, 4, 60);
       this.yaw = wrap(this.yaw - dx * ky);

@@ -62,13 +62,18 @@ export const CREDITS_PER_EDIT: Record<EditKey, number> = { edit720: 1, edit1080:
 
 // Credits charged for one interior render.
 export const CREDITS_PER_RENDER = 1;
+// A narration track (ElevenLabs) and a music track (Suno) for a reel.
+export const CREDITS_PER_VOICE = 1;
+export const CREDITS_PER_MUSIC = 1;
+// Turning a recording of the agent into a voice the narration can use.
+export const CREDITS_PER_VOICE_CLONE = 3;
 
 // Credits charged for one image of the interactive tour: a 360° panorama, one
 // lighting of it, or the close view the camera approach ends on.
 export const CREDITS_PER_TOUR_IMAGE = 1;
 
-// A typical reel: about 6 spaces at standard quality.
-export const CREDITS_PER_REEL = 6 * CREDITS_PER_CLIP.wan720;
+// A typical reel: about 6 spaces at standard quality, with narration and music.
+export const CREDITS_PER_REEL = 6 * CREDITS_PER_CLIP.wan720 + CREDITS_PER_VOICE + CREDITS_PER_MUSIC;
 
 export const PERIOD_DAYS = 31;
 

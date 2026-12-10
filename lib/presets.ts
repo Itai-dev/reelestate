@@ -70,6 +70,7 @@ export const MOTIONS: Record<MotionId, { he: string; eng: string; en: string; kb
 
 export type RoomId =
   | "exterior"
+  | "area"
   | "lobby"
   | "amenities"
   | "living"
@@ -84,6 +85,7 @@ export type RoomId =
 // Order here = order of a typical tour (used by "sort by tour").
 export const ROOMS: { id: RoomId; he: string; eng: string; en: string; motion: MotionId }[] = [
   { id: "exterior", he: "חזית", eng: "Exterior", en: "the exterior facade of a residential building", motion: "drone_rise" },
+  { id: "area", he: "הרחוב והשכונה", eng: "Street and neighbourhood", en: "the street and neighbourhood around the building", motion: "drone_rise" },
   { id: "lobby", he: "לובי", eng: "Lobby", en: "an elegant residential building lobby", motion: "walkthrough" },
   { id: "amenities", he: "בריכה ומתקנים", eng: "Pool and amenities", en: "the building's amenities and pool area", motion: "orbit" },
   { id: "living", he: "סלון", eng: "Living room", en: "a living room", motion: "push_in" },

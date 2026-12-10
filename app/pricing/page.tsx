@@ -30,8 +30,8 @@ export default async function PricingPage() {
         <h1>{t("משלמים לפי כמה סרטונים מייצרים", "Pay for the number of videos you make")}</h1>
         <p>
           {t(
-            `כל מסלול כולל קרדיטים לחודש. Reel של 6 חללים לוקח בערך ${CREDITS_PER_REEL} קרדיטים. התצוגה המקדימה בסטודיו חינמית, גם בלי מנוי.`,
-            `Every plan includes monthly credits. A Reel of 6 spaces takes about ${CREDITS_PER_REEL} credits. The preview in the studio is free, even without a subscription.`,
+            `כל מסלול כולל קרדיטים לחודש. Reel של 6 חללים עם קריינות ומוזיקה לוקח בערך ${CREDITS_PER_REEL} קרדיטים. התצוגה המקדימה בסטודיו חינמית, גם בלי מנוי.`,
+            `Every plan includes monthly credits. A Reel of 6 spaces with narration and music takes about ${CREDITS_PER_REEL} credits. The preview in the studio is free, even without a subscription.`,
           )}
         </p>
       </header>

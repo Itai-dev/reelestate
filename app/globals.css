@@ -6914,18 +6914,26 @@ body:has(.auth) .site-foot {
   gap: 12px;
 }
 
+.ads-grid.ads-16x9 {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
 .ads-grid.ads-9x16 {
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
 }
 
 .ads-grid figure {
   margin: 0;
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
 .ads-grid img {
+  display: block;
   width: 100%;
+  height: auto;
   border-radius: 12px;
   background: var(--soft);
   box-shadow: 0 6px 18px rgba(40, 36, 20, 0.12);
@@ -6940,6 +6948,7 @@ body:has(.auth) .site-foot {
 }
 
 .ads-grid figcaption span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7305,14 +7314,14 @@ body:has(.auth) .site-foot {
   z-index: 5;
   overflow: hidden;
   background: #101014;
-  transition: opacity 0.6s var(--out), visibility 0s;
+  transition: opacity 0.35s var(--out), visibility 0s;
 }
 
 .tv-entry.is-off {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.6s var(--out), visibility 0s 0.6s;
+  transition: opacity 0.35s var(--out), visibility 0s 0.35s;
 }
 
 .tv-cover {
@@ -7846,3 +7855,230 @@ body:has(.tour-page) .site-foot {
 [dir="ltr"] .nav-links {
   margin-inline: auto 0;
 }
+
+/* narration: voice choice, the text and a preview of the recording */
+.narration {
+  display: grid;
+  gap: 10px;
+}
+
+.seg-voice {
+  gap: 6px;
+}
+
+.seg-voice button {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+.narration textarea {
+  width: 100%;
+}
+
+.narration-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.narration-row audio {
+  height: 36px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.narration .music {
+  justify-content: flex-end;
+}
+.voice-pick {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.15));
+  background: transparent;
+  color: inherit;
+}
+.narration .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* the production crew: one run that writes, records, cuts and scores the reel */
+.crew {
+  display: grid;
+  gap: 10px;
+}
+.crew-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.crew-steps li[data-state="next"] {
+  opacity: 0.45;
+}
+.crew-steps li[data-state="now"] {
+  font-weight: 600;
+}
+.crew-steps li[data-state="done"]::after {
+  content: " ✓";
+}
+.crew-notes {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.crew-notes dt {
+  font-weight: 600;
+}
+.crew-notes dd {
+  margin: 0;
+  opacity: 0.8;
+}
+.my-voice {
+  font-size: 13px;
+}
+.my-voice summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.my-voice[open] {
+  display: grid;
+  gap: 8px;
+}
+.my-voice .btn.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* the owner's orders desk */
+.admin-order { padding-block: 14px; border-top: 1px solid var(--line, rgba(0,0,0,.1)); display: grid; gap: 6px; }
+.admin-order p { margin: 0; }
+.admin-order input { min-width: 0; flex: 1 1 140px; padding: 8px 10px; border: 1px solid var(--line, rgba(0,0,0,.2)); border-radius: 8px; font: inherit; }
+
+/* the floor plan as a map of the tour */
+.tv-plan {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 96px;
+  inset-inline-end: 16px;
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+
+.tv-plan-map {
+  position: relative;
+  width: min(250px, 46cqw);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f6f2ea;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  direction: ltr;
+}
+
+.tv-plan-map img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tv-plan-dot {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #14171c;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  transition: transform 0.15s, background 0.15s;
+}
+
+.tv-plan-dot::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+}
+
+.tv-plan-dot:hover {
+  transform: scale(1.2);
+}
+
+.tv-plan-dot[aria-current="true"] {
+  background: #c9a24a;
+  transform: scale(1.35);
+}
+
+/* the studio: placing each space on the floor plan */
+.ts-plan {
+  display: grid;
+  gap: 10px;
+}
+
+.ts-plan h3 {
+  margin: 0;
+}
+
+.ts-plan-map {
+  position: relative;
+  max-width: 520px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.15));
+  background: #f6f2ea;
+  direction: ltr;
+}
+
+.ts-plan-map.is-placing {
+  cursor: crosshair;
+}
+
+.ts-plan-map img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ts-plan-pt {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #14171c;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+.ts-plan-pt.is-on {
+  background: #c9a24a;
+  color: #14171c;
+}
+
+/* shot sheet: the image a transition clip ends on */
+.ends { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block-start: 8px; }
+.end { inline-size: 56px; block-size: 72px; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: none; cursor: pointer; }
+.end img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+.end[aria-pressed="true"] { border-color: var(--ink, #17181b); }
+
+/* logo maker */
+.lm { display: grid; gap: 10px; margin-block-start: 8px; }
+.lm-styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lm-style { padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: #f1efea; cursor: pointer; aspect-ratio: 3 / 2; }
+.lm-style[aria-pressed="true"] { border-color: var(--ink, #17181b); box-shadow: 0 0 0 2px #fff inset; }
+.lm-style canvas { inline-size: 100%; block-size: 100%; display: block; }

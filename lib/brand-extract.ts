@@ -128,9 +128,10 @@ function distance(a: string, b: string) {
   return Math.sqrt(d[0] ** 2 * 0.3 + d[1] ** 2 * 0.59 + d[2] ** 2 * 0.11);
 }
 
-function rankColors(css: string, html: string, theme: string | null) {
+function rankColors(css: string, html: string, theme: string | null, logo: string[] = []) {
   const score = new Map<string, number>();
   const add = (c: string | null, w: number) => c && score.set(c, (score.get(c) ?? 0) + w);
+
   for (const m of css.matchAll(COLOR_RE)) add(normColor(m[0]), 1);
   for (const m of html.matchAll(/style="[^"]*"/gi)) for (const c of m[0].matchAll(COLOR_RE)) add(normColor(c[0]), 2);
   // custom properties named like brand colours count a lot
@@ -142,6 +143,12 @@ function rankColors(css: string, html: string, theme: string | null) {
     add(c, 4);
   }
   if (theme) add(theme, 40);
+  // a colour the logo is drawn in counts as much as a named brand variable, and
+  // one the site also uses in its own styles is almost certainly the brand's
+  logo.slice(0, 5).forEach((c) => {
+    const near = [...score.entries()].filter(([k]) => distance(k, c) < 14).reduce((n, [, v]) => n + v, 0);
+    add(c, 30 + Math.min(near, 200));
+  });
 
   // framework defaults (WordPress admin, Gutenberg, Ant Design, Bootstrap) are not the brand
   for (const c of ["#3858e9", "#007cba", "#2271b1", "#0073aa", "#135e96", "#1890ff", "#40a9ff", "#91d5ff", "#096dd9", "#0d6efd", "#007bff", "#32373c", "#cf2e2e", "#ff6900", "#fcb900", "#7bdcb5", "#00d084", "#8ed1fc", "#0693e3", "#abb8c3", "#eb144c", "#f78da7", "#9b51e0"])
@@ -151,8 +158,11 @@ function rankColors(css: string, html: string, theme: string | null) {
     const { s, l } = hsl(c);
     return s > 0.18 && l > 0.12 && l < 0.9;
   });
+  // a pale tint (a section background) is a brand colour only when nothing stronger is
+  const strong = chroma.filter(([c]) => hsl(c).l < 0.8);
+  const ordered = strong.length ? [...strong, ...chroma.filter(([c]) => hsl(c).l >= 0.8)] : chroma;
   const palette: string[] = [];
-  for (const [c] of chroma) {
+  for (const [c] of ordered) {
     if (palette.every((p) => distance(p, c) > 38)) palette.push(c);
     if (palette.length >= 6) break;
   }
@@ -168,16 +178,22 @@ const GENERIC = new Set(
     "serif", "sans-serif", "monospace", "cursive", "fantasy", "inherit", "initial", "unset", "system-ui", "-apple-system",
     "blinkmacsystemfont", "segoe ui", "arial", "helvetica", "helvetica neue", "ui-sans-serif", "ui-serif", "var",
     "apple color emoji", "segoe ui emoji", "segoe ui symbol", "noto color emoji", "times new roman", "times", "georgia",
-    "verdana", "tahoma", "courier new", "sans", "emoji", "math",
+    "verdana", "tahoma", "courier new", "sans", "emoji", "math", "ui-monospace", "ui-rounded", "sfmono-regular", "sf mono",
+    "menlo", "monaco", "consolas", "liberation mono", "courier", "roboto mono",
   ],
 );
 const ICON_FONT = /awesome|icon|icomoon|dashicons|swiper|material|eicons|etmodules|glyph|slick|fontello|elementskit|revicons|wix-?madefor-?display-?v2-?icons/i;
 
+// fonts that arrive with an embedded map or chat widget, not with the brand
+const WIDGET_FONT = /^google sans/i;
+
 const firstFamily = (decl: string) => {
   for (const part of decl.split(",")) {
     const f = part.trim().replace(/^['"]|['"]$/g, "").replace(/\s*!important$/, "").trim();
-    if (!f || f.startsWith("var(") || GENERIC.has(f.toLowerCase()) || ICON_FONT.test(f)) continue;
-    return f;
+    if (!f || f.includes("(") || !/[a-z\u0590-\u05ff]{2}/i.test(f) || /^[\d.]+[a-z%]*$/i.test(f)) continue;
+    if (GENERIC.has(f.toLowerCase()) || ICON_FONT.test(f) || WIDGET_FONT.test(f)) continue;
+    // "Heebo Variable" is Heebo: the plain name is what Google Fonts serves
+    return f.replace(/\s+(variable|var|vf)$/i, "");
   }
   return null;
 };
@@ -201,7 +217,8 @@ function googleFamilies(hrefs: string[]) {
   return out;
 }
 
-function rankFonts(css: string, google: string[]) {
+function rankFonts(css: string, googleAll: string[]) {
+  const google = googleAll.filter((g) => !WIDGET_FONT.test(g) && !ICON_FONT.test(g));
   const count = new Map<string, number>();
   const add = (f: string | null, w: number) => f && count.set(f, (count.get(f) ?? 0) + w);
   let heading: string | null = null;
@@ -248,13 +265,44 @@ const largestFromSrcset = (srcset: string | undefined) => {
   return best?.url ?? null;
 };
 
-const isLogoish = (el: HTMLElement) =>
-  /logo|brand/i.test([el.getAttribute("class"), el.getAttribute("id"), el.getAttribute("alt"), el.getAttribute("src"), el.getAttribute("aria-label")].join(" "));
+const isLogoish = (el: HTMLElement | null | undefined) =>
+  Boolean(el) && /logo|brand/i.test([el!.getAttribute("class"), el!.getAttribute("id"), el!.getAttribute("alt"), el!.getAttribute("src"), el!.getAttribute("aria-label")].join(" "));
 
+// An inline <svg> is written for its page: framework attributes, classes that
+// set its size and colour, "currentColor". Cut out, it has to stand as a file.
 function svgData(svg: HTMLElement) {
   let s = svg.toString();
-  if (!/xmlns=/.test(s)) s = s.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+  // a logo drawn through <use> of a sprite elsewhere on the page has nothing to show on its own
+  if (/<use\b/i.test(s) && !/<(path|rect|circle|polygon|ellipse|text|image)\b/i.test(s)) return null;
+  const open = s.match(/^<svg\b[^>]*>/i)?.[0];
+  if (!open) return null;
+  const attr = (n: string) => open.match(new RegExp(`\\s${n}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i"));
+  const viewBox = attr("viewBox")?.[2] ?? attr("viewBox")?.[3];
+  const num = (n: string) => parseFloat(attr(n)?.[2] ?? attr(n)?.[3] ?? "");
+  let [w, h] = [num("width"), num("height")];
+  const vb = viewBox?.trim().split(/[\s,]+/).map(Number);
+  if (vb?.length === 4 && vb[2] > 0 && vb[3] > 0) {
+    if (!(w > 0) || !(h > 0)) [w, h] = [vb[2], vb[3]];
+  }
+  if (!(w > 0) || !(h > 0)) return null;
+  const fill = attr("fill")?.[2] ?? attr("fill")?.[3];
+  const head = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}"${viewBox ? ` viewBox="${viewBox}"` : ""}${fill ? ` fill="${fill}"` : ""}>`;
+  s = head + s.slice(open.length);
+  s = s
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/\s(?:class|x-[\w:.-]+|:[\w.-]+|@[\w:.-]+|v-[\w:.-]+|data-[\w:.-]+|on\w+)\s*=\s*(?:"[^"]*"|'[^']*')/gi, "")
+    .replace(/currentColor/gi, "#17181b");
   return s.length < 200_000 ? { svg: s } : null;
+}
+
+// The colours a vector logo is drawn in, most used first.
+function svgColors(svg: string) {
+  const count = new Map<string, number>();
+  for (const m of svg.matchAll(/(?:fill|stroke|stop-color)\s*[:=]\s*["']?\s*(#[0-9a-f]{3,8}\b|rgba?\([^)]{5,40}\))/gi)) {
+    const c = normColor(m[1]);
+    if (c) count.set(c, (count.get(c) ?? 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
 }
 
 function findLogo(root: HTMLElement, base: URL, ldLogo: string | null) {
@@ -373,7 +421,7 @@ type Vision = {
   name?: string;
 };
 
-const VISION_MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-2.5-flash";
+const VISION_MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-3.8-flash";
 
 async function lookAt(images: string[], facts: string, lang: Lang): Promise<Vision | null> {
   const en = lang === "en";
@@ -385,7 +433,7 @@ Look at the images from the company's website and at the facts below. Return ONL
  "tone": one ${en ? "English" : "Hebrew"} sentence (max 18 words) describing the brand's visual language and voice,
  "photoStyle": English, max 40 words, how this brand's photography looks so a video model can match it: light, colour grade, styling, mood, lens feel. No brand names, no text, no people,
  "grade": {"warmth": -1..1, "saturation": -1..1, "contrast": -1..1, "brightness": -1..1} (0 = neutral, keep values modest),
- "primary": main brand colour as #rrggbb (prefer one from the candidates),
+ "primary": main brand colour as #rrggbb (prefer a colour from the logo when it has one, otherwise one from the candidates),
  "accent": secondary brand colour as #rrggbb,
  "background": the site's main background colour,
  "ink": the site's main text colour,
@@ -396,7 +444,7 @@ Facts:
 ${facts}`;
   const run = async (urls: string[]) => {
     const res = await fal().subscribe("openrouter/router/vision", {
-      input: { prompt, image_urls: urls, model: VISION_MODEL, temperature: 0.3, max_tokens: 900 } as never,
+      input: { prompt, image_urls: urls, model: VISION_MODEL, temperature: 0.3, max_tokens: 3000, reasoning: true } as never,
     });
     const out = String((res.data as { output?: string })?.output ?? "");
     const json = out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1);
@@ -454,9 +502,13 @@ export async function extractBrand(input: string, lang: Lang = "he"): Promise<{ 
 
   const themeRaw = root.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? "";
   const theme = normColor(themeRaw);
-  const colors = rankColors(css, html, theme && hsl(theme).s > 0.15 ? theme : null);
-  const fonts = rankFonts(css, google);
   const ld = jsonLd(root, base);
+  const logoRef = findLogo(root, base, ld.logo);
+  const logo = logoRef ? await fetchLogo(logoRef) : null;
+  const logoSvg = logo?.startsWith("data:image/svg+xml;base64,") ? Buffer.from(logo.slice(26), "base64").toString("utf8") : "";
+  const logoColors = logoSvg ? svgColors(logoSvg) : [];
+  const colors = rankColors(css, html, theme && hsl(theme).s > 0.15 ? theme : null, logoColors);
+  const fonts = rankFonts(css, google);
   const host = base.hostname.replace(/^www\./, "");
   const name = siteName(root, ld.name, host);
   const description =
@@ -464,23 +516,20 @@ export async function extractBrand(input: string, lang: Lang = "he"): Promise<{ 
     root.querySelector('meta[property="og:description"]')?.getAttribute("content")?.trim() ||
     undefined;
   const images = findImages(root, base);
-  const logoRef = findLogo(root, base, ld.logo);
 
   const facts = [
     `Site: ${base.origin}`,
     `Name: ${name}`,
     description ? `Description: ${description.slice(0, 300)}` : "",
     `Colour candidates (most used first): ${[...colors.palette, ...colors.all].slice(0, 14).join(", ") || "none found"}`,
+    logoColors.length ? `Colours in the logo: ${logoColors.slice(0, 5).join(", ")}` : "",
     `Fonts: ${fonts.ranked.join(", ") || "unknown"}`,
     `Headline text: ${root.querySelectorAll("h1, h2").slice(0, 4).map((h) => h.text.trim().replace(/\s+/g, " ").slice(0, 80)).join(" / ")}`,
   ]
     .filter(Boolean)
     .join("\n");
 
-  const [vision, logo] = await Promise.all([
-    images.length ? lookAt(images, facts, lang) : lookAt([], facts, lang),
-    logoRef ? fetchLogo(logoRef) : Promise.resolve(null),
-  ]);
+  const vision = await lookAt(images, facts, lang);
 
   const pick = (v: unknown, fallback: string) => (typeof v === "string" && HEX.test(v.trim()) ? v.trim().toLowerCase() : fallback);
   const primary = pick(vision?.primary, colors.palette[0] ?? colors.ink);

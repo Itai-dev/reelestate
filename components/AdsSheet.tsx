@@ -23,7 +23,7 @@ type Props = {
 
 type Ad = { label: string; url: string; blob: Blob; name: string };
 
-const FORMATS: Aspect[] = ["4:5", "9:16", "1:1"];
+const FORMATS: Aspect[] = ["4:5", "9:16", "1:1", "16:9"];
 
 const slug = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "ad";
 
@@ -71,6 +71,7 @@ export default function AdsSheet(p: Props) {
           logo,
           layout: "full",
           labels: true,
+          logoOnClips: true,
           clipSeconds: PACES[p.settings.pace].seconds,
           look,
           textStyle: p.settings.textStyle ?? "bold",

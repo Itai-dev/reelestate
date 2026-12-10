@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
 import { SB_ANON, SB_URL } from "./sb-public";
+import { REF_COOKIE, cleanRef } from "./referral";
 
 const URL = SB_URL;
 const ANON = SB_ANON;
@@ -73,6 +74,16 @@ export async function ensureProfile(user: { id: string; email?: string | null })
     .select("*")
     .single();
   if (error) throw error;
+  // a new account that arrived with an invite code: tie it to the partner and
+  // add the welcome credits (the database does both, once per account)
+  const ref = cleanRef((await cookies()).get(REF_COOKIE)?.value);
+  if (ref) {
+    const { data: applied } = await db.rpc("re_apply_referral", { p_user: user.id, p_code: ref } as never);
+    if (applied) {
+      const { data: fresh } = await db.from("re_profiles").select("*").eq("id", user.id).maybeSingle();
+      if (fresh) return fresh as Profile;
+    }
+  }
   return created as Profile;
 }
 

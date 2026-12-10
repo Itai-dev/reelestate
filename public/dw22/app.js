@@ -45,7 +45,16 @@
   const mapImgs = [...mapSq.querySelectorAll("img")];
   const rings = $("rings");
   const KM_ACROSS = 31.26; // width of the widest map image on the ground
-  let z = 0, mapAnim = 0, autoNext = 0;
+  let z = 0, mapAnim = 0, autoNext = 0, tilt = 0; // tilt: degrees the map leans back while the camera dives in
+  const mpan = { x: 0, y: 0 }; // how far the visitor has moved the map, in screen pixels
+  const mbase = { x: 0, y: 0 }; // where the building sits: the middle of the screen left free by the card
+  function mapCentre() {
+    const w = app.clientWidth, h = app.clientHeight, c = $("intro");
+    const cl = c.offsetLeft, ct = c.offsetTop, cw = c.offsetWidth;
+    mbase.x = mbase.y = 0;
+    if (cw > w * 0.6) mbase.y = ct / 2 - h / 2 + 18; // card across the bottom: between the top of the screen and the card
+    else if (cl < w / 3) mbase.x = (cl + cw + w) / 2 - w / 2; // card on the left: between the card and the right edge
+  }
 
   rings.setAttribute("viewBox", "0 0 1000 1000");
   rings.innerHTML = [1, 2, 3].map((km) => `<g data-km="${km}"><circle cx="500" cy="500"/><text x="500">${km} km</text></g>`).join("");
@@ -55,9 +64,14 @@
       const sc = Math.pow(4, z - i);
       im.style.transform = `scale(${sc})`;
       im.style.opacity = i === 0 ? 1 : clamp((z - (i - 1)) * 1.7 - 0.2, 0, 1);
-      im.style.visibility = (i < mapImgs.length - 1 && z >= i + 1) || sc < 0.02 ? "hidden" : "visible";
+      // a wider map stays underneath, so moving the map never shows an empty edge
+      im.style.visibility = (i < mapImgs.length - 2 && z >= i + 2) || sc < 0.02 ? "hidden" : "visible";
     });
     const M = mapSq.offsetWidth || 1;
+    const ox = mbase.x + mpan.x, oy = mbase.y + mpan.y;
+    mapSq.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))` + (tilt ? ` rotateX(${tilt}deg)` : "");
+    mapSq.parentElement.style.perspectiveOrigin = `calc(50% + ${ox}px) calc(50% + ${oy}px)`;
+    $("pin").style.transform = `translate(calc(-50% + ${ox}px), calc(-100% + ${oy}px))`;
     rings.querySelectorAll("g").forEach((g) => {
       const r = (g.dataset.km / KM_ACROSS) * 1000 * Math.pow(4, z);
       const c = g.firstChild, t = g.lastChild;
@@ -69,7 +83,8 @@
   }
   function layoutMap() {
     const M = Math.max(app.clientWidth, app.clientHeight);
-    mapSq.style.width = mapSq.style.height = M + "px";
+    mapCentre(); // the map is a little larger when the building is off-centre, so its edges stay off screen
+    mapSq.style.width = mapSq.style.height = M + 2 * Math.max(Math.abs(mbase.x), Math.abs(mbase.y)) + "px";
     drawMap();
   }
   function zoomMap(to, ms, done) {
@@ -87,7 +102,7 @@
   function playMap(auto) {
     clearTimeout(autoNext);
     $("replay").hidden = true;
-    z = 0; drawMap();
+    z = 0; mpan.x = mpan.y = 0; drawMap();
     zoomMap(3, 6500, () => {
       $("replay").hidden = false;
       if (auto) autoNext = setTimeout(() => stage === "map" && goBld(), 3800);
@@ -99,6 +114,41 @@
     ["Szkoła Podstawowa nr 23", "13 min spacerem"], ["Park Chopina", "13 min rowerem"],
   ].map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join("");
   $("replay").onclick = () => playMap(false);
+
+  // Look around the neighbourhood: drag to move the map, pinch or scroll to zoom. It stays near the building.
+  const mapEl = $("map"), pts = new Map();
+  let mdrag = null;
+  const limitPan = () => {
+    const w = app.clientWidth, h = app.clientHeight; // the DW22 pin always stays on screen
+    mpan.x = clamp(mpan.x, -w * 0.4, w * 0.4); mpan.y = clamp(mpan.y, -h * 0.32, h * 0.32);
+  };
+  const zoomBy = (dz) => {
+    const nz = clamp(z + dz, 0, 3), k = Math.pow(4, nz - z);
+    mpan.x *= k; mpan.y *= k; z = nz; limitPan(); drawMap();
+  };
+  const takeOver = () => { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); $("replay").hidden = false; };
+  mapEl.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("a, button")) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); mapEl.setPointerCapture(e.pointerId);
+    mdrag = { x: e.clientX, y: e.clientY, d: 0 };
+  });
+  mapEl.addEventListener("pointermove", (e) => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    if (pts.size === 2) { // pinch
+      const [a, b] = [...pts.values()], before = Math.hypot(a.x - b.x, a.y - b.y);
+      p.x = e.clientX; p.y = e.clientY;
+      const after = Math.hypot(a.x - b.x, a.y - b.y);
+      if (before && after) { takeOver(); zoomBy(Math.log(after / before) / Math.log(4)); }
+      return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (!mdrag) return;
+    mdrag.d += Math.abs(dx) + Math.abs(dy);
+    if (mdrag.d > 4) { takeOver(); mpan.x += dx; mpan.y += dy; limitPan(); drawMap(); }
+  });
+  const mEnd = (e) => { pts.delete(e.pointerId); if (!pts.size) mdrag = null; };
+  mapEl.addEventListener("pointerup", mEnd); mapEl.addEventListener("pointercancel", mEnd);
+  mapEl.addEventListener("wheel", (e) => { e.preventDefault(); takeOver(); zoomBy(-e.deltaY * 0.0022); }, { passive: false });
   $("toBld").onclick = () => goBld();
   $("intro").addEventListener("pointerdown", () => clearTimeout(autoNext));
 
@@ -107,6 +157,7 @@
   const N = D.frames.length;
   const frameSrc = (i) => `frames/${String(i + 1).padStart(2, "0")}.webp`;
   const TOP = 0.15, MID = 0.8; // where the developer's 5:4 render sits inside a square frame
+  const BX = 851 / 1600, BY = 688 / 1600; // every frame is centred so the building sits on this point
   const imgs = [], ready = [];
   let fi = 0, sel = null, started = false;
   let pos = 0, aim = 0, praf = 0, moving = false, anim = null; // pos: where the turn is, in frames (fractional while moving)
@@ -130,11 +181,6 @@
     return { area, c };
   }
   const shapes = D.frames.map((fr) => Object.fromEntries(Object.entries(fr).map(([id, d]) => [id, shape(d)])));
-  const mid = D.frames.map((fr) => { // horizontal centre of the building in each frame, from its outlines
-    let lo = Infinity, hi = -Infinity;
-    for (const id in fr) { const p = points(fr[id]); for (let i = 0; i < p.length; i += 2) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } }
-    return lo < hi ? (lo + hi) / 2 : 1000;
-  });
   const bestFrame = (id) => {
     let b = -1, a = 0;
     shapes.forEach((s, i) => { if (s[id] && s[id].area > a) { a = s[id].area; b = i; } });
@@ -235,10 +281,11 @@
     // with extra scenery above and below. A wide screen is covered by the render itself; a tall phone by the whole
     // square, which shows the street and surroundings, unless the visitor zooms in.
     const tall = h > w;
-    const W = tall && !zoomed ? Math.max(w, h) : Math.max(w, h * 1.25);
+    // on a wide screen the frame is a little larger than the screen, so the building can sit dead centre
+    const W = tall && !zoomed ? Math.max(w, h) : Math.max(w * 1.14, h * 1.25);
     box.style.width = box.style.height = W + "px";
-    // put the building (about 47% down the render) in the middle of the screen, without uncovering an edge
-    box.style.marginTop = clamp(-(TOP + MID * 0.47) * W, h / 2 - W, -h / 2) + "px";
+    // put the building in the middle of the screen, without uncovering an edge
+    box.style.marginTop = clamp(-BY * W, h / 2 - W, -h / 2) + "px";
     $("zoomBtn").hidden = !tall;
     const dpr = Math.min(2, devicePixelRatio || 1);
     const cw = Math.round(W * dpr), ch = cw;
@@ -247,10 +294,8 @@
   }
   function follow() {
     const w = app.clientWidth, W = box.offsetWidth, spare = Math.max(0, (W - w) / 2);
-    // keep the building in the middle of the screen; once the turn stops, lean toward the chosen apartment
-    const s = !moving && sel && shapes[fi][sel];
-    const cx = s ? (s.c[0] + mid[fi]) / 2 : mid[fi];
-    const dx = clamp((0.5 - cx / 2000) * W, -spare, spare);
+    // the building always stays in the middle of the screen, whichever way it is turned
+    const dx = clamp((0.5 - BX) * W, -spare, spare);
     box.style.marginLeft = -W / 2 + dx + "px";
   }
 
@@ -352,9 +397,34 @@
     bld.addEventListener("pointerdown", off);
     setTimeout(off, 6000);
   }
+  // From the map into the building: the map leans back into 3D while the camera dollies in over the spot,
+  // and the building rises out of it
+  function dive(ms) {
+    cancelAnimationFrame(mapAnim);
+    const z0 = z, t0 = performance.now(), pin = $("pin");
+    const tick = (now) => {
+      const t = clamp((now - t0) / ms, 0, 1), e = (1 - Math.cos(Math.PI * t)) / 2;
+      z = z0 + 1.15 * e; tilt = 58 * e;
+      pin.style.opacity = rings.style.opacity = String(clamp(1 - t * 2.2, 0, 1));
+      drawMap();
+      if (t < 1) mapAnim = requestAnimationFrame(tick);
+      else setTimeout(() => { tilt = 0; pin.style.opacity = rings.style.opacity = ""; drawMap(); }, 900); // flat again for the way back
+    };
+    mapAnim = requestAnimationFrame(tick);
+  }
   function goBld() {
     clearTimeout(autoNext);
-    if (stage === "map") zoomMap(4.4, 1100);
+    if (stage === "map" && !reduce && !bld.dataset.arrived) {
+      // the dive first; the building takes over two thirds of the way down
+      bld.dataset.arrived = "1";
+      dive(2600);
+      bld.classList.add("rise"); app.classList.add("diving");
+      setTimeout(() => { goBld(); requestAnimationFrame(() => bld.classList.remove("rise")); }, 1300);
+      setTimeout(() => app.classList.remove("diving"), 3200);
+      return;
+    }
+    delete bld.dataset.arrived;
+    if (stage === "map" && reduce) zoomMap(4.4, 1);
     if (!opened) {
       opened = true;
       if (!sel) { setFrame(5); setTimeout(() => { if (!sel && !drag) withTour ? select(withTour.id) : rotateTo(0); }, 700); }
@@ -371,17 +441,25 @@
   const pan = { x: 0, y: 0, tx: 0, ty: 0, rx: 0, ry: 0 };
   const roomSrc = (f, n) => `rooms/${f.tour.views[n].img}.webp`;
   const space = (n) => cur.spaces.find((s) => s.n === n);
-  const WALK = ["M11"];
 
   // 360° rooms: look around freely, and step to the next room through the labels in the picture
-  let pv = null, links = [], looked = false;
+  let pv = null, links = [], touchedAt = 0, drift = [];
+  const FOV_ROOM = (124 * Math.PI) / 180;
+  // sharper 360° rooms for screens wide enough to show the difference; phones keep the lighter files
+  const HD = innerWidth * (devicePixelRatio || 1) >= 1500;
+  const panoSrc = (img, hd) => (hd ? `pano/hd/${img}.webp` : `pano/${img}.webp`);
   try { pv = new PanoView($("pano")); } catch (e) { pv = null; }
   const turnCone = (deg) => document.querySelectorAll(".plan-svg .me").forEach((g) => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) rotate(${+g.dataset.dir + deg})`));
   if (pv) {
     room.classList.add("has-pano");
     pv.wheelZoom = false; // the page around the frame keeps its scroll
-    pv.fov = (106 * Math.PI) / 180;
-    pv.onTouch = () => { looked = true; bigPlan(false); };
+    // as wide as the viewer goes: the most of the room at once, even if the edges curve
+    const lens = () => { pv.fov = FOV_ROOM; pv.curve = 0.75; pv.invalidate(); };
+    lens(); addEventListener("resize", lens);
+    pv.onTouch = () => bigPlan(false);
+    // any touch of the room stops the slow camera move until the next room
+    const still = () => { touchedAt = performance.now(); drift.forEach(clearTimeout); drift = []; pv.autoRotate(0); };
+    $("pano").addEventListener("pointerdown", still); $("pano").addEventListener("wheel", still, { passive: true }); $("pano").addEventListener("keydown", still);
     pv.onFrame = () => {
       turnCone((pv.yaw * 180) / Math.PI);
       links.forEach((l) => {
@@ -393,30 +471,79 @@
   }
   // direction on the plan from one camera spot to another, clockwise from east
   const bearing = (a, b) => Math.atan2((b.cam[1] - a.cam[1]) * cur.plan.h, (b.cam[0] - a.cam[0]) * cur.plan.w);
-  function showPano(n, first, from) {
+  // a walk: turn to the room's label, move towards it, and arrive in the next room facing the same way
+  const FOV = FOV_ROOM;
+  let walking = false;
+  const tween = (ms, ease, step, done) => {
+    const t0 = performance.now();
+    const tick = (now) => { const t = Math.min(1, (now - t0) / ms); step(ease(t)); if (t < 1) requestAnimationFrame(tick); else done && done(); };
+    requestAnimationFrame(tick);
+  };
+  const inOut = (t) => (1 - Math.cos(Math.PI * t)) / 2; // gentle start and stop, like a camera on a slider
+  let walkEnds = 0; // when the turn towards the next room comes to rest
+  function walkTo(m, yaw, from) {
+    if (walking) return;
+    const V = cur.tour.views, heading = bearing(V[from], V[m]) - (V[m].dir * Math.PI) / 180;
+    const go = () => goSpace(order.indexOf(m), false, from, heading);
+    if (reduce) { go(); return; }
+    walking = true; touchedAt = performance.now(); drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
+    room.classList.add("walking");
+    // a calm turn towards the next room; the lens never changes; the next room appears when the turn ends
+    const y0 = pv.yaw, p0 = pv.pitch, dy = Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0));
+    const ms = Math.min(2600, 650 + Math.abs(dy) * 1000);
+    walkEnds = performance.now() + ms;
+    tween(ms, inOut, (t) => pv.lookAt(y0 + dy * t, p0 * (1 - t)), go);
+  }
+  function showPano(n, first, from, heading) {
     const V = cur.tour.views, v = V[n], d = (v.dir * Math.PI) / 180;
-    const near = order.filter((m) => m !== n && V[m])
+    // rooms reachable through a door or an opening, as the plan draws them; without that, the three nearest
+    const near = (v.links ? v.links.filter((m) => V[m] && order.includes(m)) : order.filter((m) => m !== n && V[m]))
       .map((m) => ({ m, dist: Math.hypot((V[m].cam[0] - v.cam[0]) * cur.plan.w, (V[m].cam[1] - v.cam[1]) * cur.plan.h), yaw: bearing(v, V[m]) - d }))
-      .sort((a, b) => a.dist - b.dist).slice(0, 3);
+      .sort((a, b) => a.dist - b.dist).slice(0, v.links ? 4 : 3);
     const hots = $("hots"); hots.innerHTML = "";
     links = near.map((x, k) => {
       const el = document.createElement("button");
       el.type = "button"; el.className = "hot"; el.innerHTML = `<i></i>${space(x.m).name}`;
-      el.onclick = () => goSpace(order.indexOf(x.m), false, n);
+      el.onclick = () => walkTo(x.m, x.yaw, n);
       hots.appendChild(el);
       // labels in nearly the same direction sit one above the other
       const clash = near.slice(0, k).filter((y) => Math.abs(Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw))) < 0.5).length;
-      loadPano(`pano/${V[x.m].img}.webp`).catch(() => {});
+      loadPano(panoSrc(V[x.m].img)).catch(() => {});
       return { el, yaw: x.yaw, pitch: -0.2 + clash * 0.16 };
     });
-    // arriving through a label, keep walking the same way; otherwise start on the view the room was drawn from
-    const yaw0 = from && V[from] ? bearing(V[from], v) - d : 0;
-    loadPano(`pano/${v.img}.webp`).then((img) => {
-      if (order[si] !== n || cur.tour.views[n] !== v) return;
-      pv.setImage(img, first ? 0 : 420);
-      pv.lookAt(yaw0, 0);
-      if (!looked && !reduce) pv.autoRotate(0.05);
-    }).catch(() => {});
+    const walked = heading != null;
+    const look = ((v.look || 0) * Math.PI) / 180; // the room's best angle
+    const land = () => { walking = false; room.classList.remove("walking"); };
+    loadPano(panoSrc(v.img)).then((img) => {
+      if (order[si] !== n || cur.tour.views[n] !== v) { land(); return; }
+      drift.forEach(clearTimeout); drift = []; pv.autoRotate(0);
+      const landed = performance.now(), mine = () => touchedAt < landed && order[si] === n && cur.tour.views[n] === v;
+      // the camera keeps turning slowly the same way until the visitor touches the room; it eases into it
+      const roll = (dir) => { if (reduce) return; [0.008, 0.016, 0.024, 0.03].forEach((sp, k) => drift.push(setTimeout(() => { if (mine()) pv.autoRotate(sp * dir); }, k * 400))); };
+      // large screens swap in the sharper version once it has loaded, keeping the view
+      const sharpen = (after) => { if (HD) loadPano(panoSrc(v.img, true)).then((hd) => { if (order[si] === n && cur.tour.views[n] === v) setTimeout(() => { if (!pv.turning) pv.setImage(hd, 0); }, after); }).catch(() => {}); };
+      pv.fov = FOV;
+      if (first || reduce) {
+        // straight into the room at its best angle, with the normal lens
+        pv.setImage(img, 0); pv.lookAt(look, 0); land(); sharpen(300);
+        if (!reduce) drift.push(setTimeout(() => roll(1), 1400));
+        return;
+      }
+      if (walked) {
+        // the step: the room appears facing the same way, then the camera turns slowly to the room's best angle
+        pv.setImage(img, 0); pv.lookAt(heading, 0); // a straight cut, facing the same way
+        sharpen(300);
+        const dy = Math.atan2(Math.sin(look - heading), Math.cos(look - heading)), dir = dy < 0 ? -1 : 1;
+        const ms = Math.max(2600, Math.abs(dy) * 3200); // slow: about 18 degrees a second at most
+        const wait = Math.max(0, walkEnds - performance.now());
+        setTimeout(() => tween(ms, inOut, (t) => { if (mine()) pv.lookAt(heading + dy * t - pv.turning, 0); }, () => roll(dir)), wait);
+        land();
+        return;
+      }
+      // chosen from the list: the new room appears at its best angle
+      pv.setImage(img, 0); pv.lookAt(look, 0); land(); sharpen(300);
+      drift.push(setTimeout(() => roll(1), 1600));
+    }).catch(land);
   }
 
   function enter() {
@@ -477,7 +604,7 @@
     img.style.marginLeft = (-img.naturalWidth * s) / 2 + "px"; img.style.marginTop = (-img.naturalHeight * s) / 2 + "px";
     pan.rx = Math.max(0, (img.naturalWidth * s - w) / 2); pan.ry = Math.max(0, (img.naturalHeight * s - h) / 2);
   }
-  function goSpace(i, first, from) {
+  function goSpace(i, first, from, heading) {
     si = ((i % order.length) + order.length) % order.length;
     const n = order[si], s = space(n);
     $("spaceLine").innerHTML = `${s.name}<small>${num(s.area)} m²</small>`;
@@ -487,7 +614,7 @@
     });
     drawPlans();
     if (!cur.tour) { links = []; $("hots").innerHTML = ""; return; }
-    if (pv) { showPano(n, first, from); return; }
+    if (pv) { showPano(n, first, from, heading); return; }
     const next = views[(vi = 1 - vi)], img = next.firstElementChild;
     const show = () => {
       if (order[si] !== n) return;
@@ -506,6 +633,8 @@
     cur = f;
     order = f.tour ? f.tour.order.filter((n) => f.spaces.some((s) => s.n === n)) : f.spaces.map((s) => s.n);
     room.classList.toggle("plan-only", !f.tour);
+    app.classList.toggle("calm", !!f.tour); // a room picture keeps only the essentials on screen; the rest is in the menu
+    roomMenu(false);
     views.forEach((v) => v.classList.remove("on"));
     $("stepRoom").disabled = false; $("stepRoom").textContent = f.id;
     $("aptLine").textContent = `${f.id} · ${facts(f)}`;
@@ -515,13 +644,12 @@
     $("ask").href = `mailto:biuro@dw22.pl?subject=${encodeURIComponent(`Zapytanie o mieszkanie ${f.id} (DW22)`)}`;
     $("ask").onclick = () => tell("enquire", { id: f.id });
     $("roomPdf").href = f.pdf;
-    $("walk").hidden = !WALK.includes(f.id); $("walk").href = `walk.html?m=${f.id}`; // free walk through a 3D model, where one exists
     $("note").textContent = f.tour
       ? pv ? "Wizualizacja poglądowa · widok 360° · przeciągnij, aby się rozejrzeć"
       : `Wizualizacja poglądowa · ${coarse ? "przeciągnij" : "porusz myszą"}, aby się rozejrzeć`
       : "Wizualizacje wnętrz tego mieszkania są w przygotowaniu. Na planie zaznaczono pomieszczenia.";
     bigPlan(false);
-    goSpace(0, true);
+    goSpace(f.tour && f.tour.start ? Math.max(0, order.indexOf(f.tour.start)) : 0, true);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
     tell("enter", { id: f.id });
   }
@@ -544,6 +672,14 @@
   }
   $("miniZoom").onclick = () => bigPlan(!mini.classList.contains("big"));
   $("shade").onclick = () => bigPlan(false);
+  // the menu that holds the room list, the arrows and the two buttons while a room picture is shown
+  function roomMenu(open) {
+    app.classList.toggle("menu-open", open);
+    $("roomMenu").setAttribute("aria-expanded", open);
+    $("roomMenu").setAttribute("aria-label", open ? "Zamknij menu" : "Pokoje i opcje");
+  }
+  $("roomMenu").onclick = () => roomMenu(!app.classList.contains("menu-open"));
+  $("pano").addEventListener("pointerdown", () => roomMenu(false));
   $("prevSpace").onclick = () => stepSpace(-1);
   $("nextSpace").onclick = () => stepSpace(1);
 
@@ -585,7 +721,7 @@
   /* ------------------------------------------------------------------- całość */
   document.querySelector(".steps").onclick = (e) => {
     const go = e.target.dataset && e.target.dataset.go; if (!go || go === stage) return;
-    if (go === "map") { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); z = 3; drawMap(); $("replay").hidden = false; setStage("map"); }
+    if (go === "map") { clearTimeout(autoNext); cancelAnimationFrame(mapAnim); z = 3; mpan.x = mpan.y = 0; drawMap(); $("replay").hidden = false; setStage("map"); }
     else if (go === "bld") goBld();
     else if (cur) setStage("room");
   };

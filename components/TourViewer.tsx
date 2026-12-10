@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { PanoView, loadPano } from "@/lib/pano";
-import { TOUR_LIGHT_ORDER, TOUR_LIGHTS, type TourLight, type TourLink, type ViewEntry, type ViewSpace } from "@/lib/tour";
+import { TOUR_LIGHT_ORDER, TOUR_LIGHTS, type TourLight, type TourLink, type ViewEntry, type ViewPlan, type ViewSpace } from "@/lib/tour";
 import { useLang, useT } from "@/components/Lang";
 import { label } from "@/lib/i18n";
 
 type Props = {
   spaces: ViewSpace[];
   entry?: ViewEntry;
+  plan?: ViewPlan;
   title?: string;
   // In the studio: labels can be dragged to where the doorway is, and the
   // direction a visitor sees first can be set.
@@ -26,7 +27,7 @@ const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefe
 // The interactive tour itself: the building with the apartment to pick, the
 // camera approach, then a 360° view of each space with labels to the next one
 // and a lighting preview. Used as the studio preview and as the public page.
-export default function TourViewer({ spaces, entry, title, editable, onLinks, onStart, wheel = true, children }: Props) {
+export default function TourViewer({ spaces, entry, plan, title, editable, onLinks, onStart, wheel = true, children }: Props) {
   const t = useT();
   const lang = useLang();
   const root = useRef<HTMLDivElement>(null);
@@ -49,9 +50,11 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
   const [full, setFull] = useState(false);
   const [canFull, setCanFull] = useState(false);
   const [draft, setDraft] = useState<TourLink[] | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const lightId = useId();
 
-  const space = spaces.find((s) => s.id === picked) ?? spaces[0];
+  // entering from the facade lands inside the home, not on the street
+  const space = spaces.find((s) => s.id === picked) ?? (entry ? spaces.find((s) => !s.outdoors) : undefined) ?? spaces[0];
   const lights = space ? TOUR_LIGHT_ORDER.filter((l) => space.panos[l]) : [];
   const lit: TourLight = space?.panos[light] ? light : "day";
   const url = space?.panos[lit];
@@ -111,9 +114,9 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
     const since = performance.now();
     loadPano(url)
       .then(async (img) => {
-        if (!sameSpace) await new Promise((r) => setTimeout(r, Math.max(0, 200 - (performance.now() - since))));
+        if (!sameSpace) await new Promise((r) => setTimeout(r, Math.max(0, 120 - (performance.now() - since))));
         if (!alive) return;
-        if (sameSpace) v.setImage(img, reduced() ? 0 : 700);
+        if (sameSpace) v.setImage(img, reduced() ? 0 : 450);
         else {
           v.setImage(img);
           v.lookAt(space.yaw);
@@ -141,7 +144,7 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
   // The first space turns slowly until the visitor takes over.
   useEffect(() => {
     if (stage !== "inside" || editable || reduced() || !hint) return;
-    view.current?.autoRotate(0.03);
+    view.current?.autoRotate(0.045);
     return () => view.current?.autoRotate(0);
   }, [stage, editable, hint, ready]);
 
@@ -166,6 +169,8 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
     if (!entry?.video || !el || reduced()) return enter();
     setStage("flying");
     el.currentTime = 0;
+    // the approach clip is five seconds long; a dive of about three keeps the visitor moving
+    el.playbackRate = 1.7;
     el.play().catch(enter);
   };
 
@@ -173,6 +178,11 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
     setStage("overview");
     if (video.current) video.current.pause();
   };
+
+  // the plan starts open where there is room for it
+  useEffect(() => {
+    if (plan && (root.current?.clientWidth ?? 0) >= 720) setMapOpen(true);
+  }, [plan]);
 
   // ---------- full screen ----------
   useEffect(() => {
@@ -268,6 +278,36 @@ export default function TourViewer({ spaces, entry, title, editable, onLinks, on
         </div>
       )}
       {inside && hint && !veil && !error && <p className="tv-hint">{t("גוררים כדי להסתכל מסביב", "Drag to look around")}</p>}
+
+      {plan && inside && (
+        <aside className={`tv-plan${mapOpen ? " is-open" : ""}`}>
+          <button type="button" className="tv-pill" aria-expanded={mapOpen} onClick={() => setMapOpen((o) => !o)}>
+            {t("תוכנית הדירה", "Floor plan")}
+          </button>
+          {mapOpen && (
+            <div className="tv-plan-map">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={plan.image} alt="" draggable={false} />
+              {spaces.map((s) => {
+                const at = plan.points[s.id];
+                if (!at) return null;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="tv-plan-dot"
+                    style={{ left: `${at[0] * 100}%`, top: `${at[1] * 100}%` }}
+                    aria-current={s.id === space.id ? "true" : undefined}
+                    aria-label={s.title}
+                    title={s.title}
+                    onClick={() => go(s.id)}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </aside>
+      )}
 
       <header className="tv-top">
         <p className="tv-title">

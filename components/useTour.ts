@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, checkGeneration, fetchVideo, startGeneration, startTourImage, uploadImage } from "@/lib/api";
 import { load, remove, save } from "@/lib/store";
-import { cropToFrame, decode, preparePano } from "@/lib/image";
+import { cropToFrame, decode, normalize, preparePano } from "@/lib/image";
 import { roomById, type ModelKey, type TourKey } from "@/lib/presets";
 import { label, makeT } from "@/lib/i18n";
 import {
@@ -14,6 +14,7 @@ import {
   OVERVIEW,
   OVERVIEW_SIZE,
   PANO_REF_WIDTH,
+  PLAN,
   assetOf,
   assets,
   baseKey,
@@ -104,6 +105,7 @@ export function useTour(a: Args) {
       if (key.startsWith("base:")) continue; // an upload as it came in: kept, never shown
       const blob = await load<Blob>(localKey(key));
       if (blob) found[key] = URL.createObjectURL(blob);
+      else if (key === PLAN) t = { ...t, plan: undefined };
       else if (key !== OVERVIEW) t = withAsset(t, key, { status: "error", error: tr.current("הקובץ לא נמצא במכשיר הזה", "The file isn't on this device") });
     }
     setUrls(found);
@@ -326,7 +328,7 @@ export function useTour(a: Args) {
             entry = { ...entry, closeup: keep(entry.closeup), video: keep(entry.video) };
           }
         }
-        return { spaces: chainLinks(spaces), entry, published: cur?.published };
+        return { spaces: chainLinks(spaces), entry, plan: cur?.plan, published: cur?.published };
       });
     },
     [setUrl],
@@ -336,6 +338,33 @@ export function useTour(a: Args) {
 
   const setLinks = useCallback((space: string, links: TourLink[]) => setTour((t) => (t ? { ...t, spaces: t.spaces.map((s) => (s.id === space ? { ...s, links } : s)) } : t)), []);
   const setStart = useCallback((space: string, yaw: number) => setTour((t) => (t ? { ...t, spaces: t.spaces.map((s) => (s.id === space ? { ...s, yaw } : s)) } : t)), []);
+  // The floor plan as the tour's map: the image, then a point for each space.
+  const setPlan = useCallback(
+    async (file: Blob | null) => {
+      if (!file) {
+        await remove(localKey(PLAN));
+        setUrl(PLAN, null);
+        setTour((t) => (t ? { ...t, plan: undefined } : t));
+        return;
+      }
+      const { blob } = await normalize(file, 1600);
+      await save(localKey(PLAN), blob);
+      setUrl(PLAN, blob);
+      setTour((t) => (t ? { ...t, plan: { v: String(Date.now()), points: {} } } : t));
+    },
+    [setUrl],
+  );
+  const setPoint = useCallback(
+    (space: string, at: [number, number] | null) =>
+      setTour((t) => {
+        if (!t?.plan) return t;
+        const points = { ...t.plan.points };
+        if (at) points[space] = at;
+        else delete points[space];
+        return { ...t, plan: { ...t.plan, points } };
+      }),
+    [],
+  );
   const publish = useCallback((on: boolean) => setTour((t) => (t ? { ...t, published: on } : t)), []);
 
   const discard = useCallback(async () => {
@@ -365,6 +394,8 @@ export function useTour(a: Args) {
     again,
     setLinks,
     setStart,
+    setPlan,
+    setPoint,
     publish,
     discard,
   };

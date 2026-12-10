@@ -30,11 +30,14 @@ for f in flats:
         for k, v in t["views"].items():
             if (OUT / f"rooms/{v['img']}.webp").exists():
                 views[k] = {"img": v["img"], "cam": [round(c, 3) for c in v["cam"]], "dir": round(v["dir"])}
+                if "look" in v: views[k]["look"] = round(v["look"])
+                if "links" in v: views[k]["links"] = v["links"]
             else:
                 missing.append(f"{f['id']}/{k} ({v['img']})")
         order = [k for k in t["order"] if k in views]
         if order:
             a["tour"] = {"order": order, "views": views}
+            if t.get("start") in order: a["tour"]["start"] = t["start"]
     out.append(a)
 
 s = "window.DW22=" + json.dumps({"flats": out, "frames": frames}, ensure_ascii=False, separators=(",", ":")) + ";\n"

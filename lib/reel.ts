@@ -1,4 +1,4 @@
-// The reel compositor: lays clips on a timeline with crossfades, draws the
+// The reel compositor: lays clips on a timeline with quick cuts, draws the
 // project's titles, room labels and end card on a canvas, plays it, and
 // records it to a video file in the browser.
 import { coverRect } from "./image";
@@ -37,21 +37,54 @@ export type ReelSpec = {
   logo?: ImageBitmap;
   layout: "full" | "split";
   labels: boolean;
+  logoOnClips?: boolean; // keep the logo in the corner over the clips; by default it shows on the end card only
   clipSeconds: number;
   look?: ReelLook;
   textStyle?: "bold" | "calm";
   stills?: boolean; // draw photos unmoved, for image ads
   lang?: Lang; // language of the text the reel draws itself, and the side text starts from (default "he")
+  words?: SpokenWord[]; // the narration, word by word; drawn as captions that follow the voice
+  cuts?: number[]; // when the narration reaches each clip's line, and last the closing line: the reel cuts on them
 };
+
+// One spoken word, in seconds from the start of the narration.
+export type SpokenWord = { w: string; s: number; e: number };
 
 export const FONT_DISPLAY = '"Bellefair", "Frank Ruhl Libre", serif';
 export const FONT_UI = '"Rubik", "Heebo", system-ui, sans-serif';
 
-const XF = 0.6; // crossfade between clips
+const XF = 0.6; // fade into the end card
+const CUT = 0.34; // overlap between clips: a quick cut that settles, not a dissolve
 const END = 3.6; // end card length
 const INTRO_END = 3.2;
+export const VOICE_AT = 0.5; // the narration starts just after the first frame
+const DUCK = 0.28; // music level under the narration
 
 type Seg = { start: number; len: number; clip: ReelClip };
+type Cue = { words: SpokenWord[]; start: number; end: number };
+
+// Captions show two or three words at a time, the way they are said. A phrase
+// (up to a pause or the end of a sentence) is split evenly, so no word is left alone.
+function cuesOf(words: SpokenWord[]): Cue[] {
+  const phrases: SpokenWord[][] = [[]];
+  words.forEach((raw, i) => {
+    const w = { ...raw, w: raw.w.replace(/[.,;:"„“”()\u05F4]+/g, "").trim() };
+    if (w.w) phrases[phrases.length - 1].push(w);
+    const next = words[i + 1];
+    if (next && (/[.!?…]$/.test(raw.w) || next.s - raw.e > 0.4)) phrases.push([]);
+  });
+  const cues: Cue[] = [];
+  for (const ph of phrases) {
+    const groups = Math.ceil(ph.length / 3);
+    for (let g = 0; g < groups; g++) {
+      const part = ph.slice(Math.round((g * ph.length) / groups), Math.round(((g + 1) * ph.length) / groups));
+      if (part.length) cues.push({ words: part, start: part[0].s, end: part[part.length - 1].e });
+    }
+  }
+  // a group stays up until the next one, but not through a long silence
+  cues.forEach((c, i) => (c.end = Math.min(cues[i + 1]?.start ?? Infinity, c.end + 0.6)));
+  return cues;
+}
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -74,6 +107,7 @@ export class Reel {
   private wash: string | null;
   private rtl: boolean;
   private tr: T;
+  private cues: Cue[];
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -91,12 +125,25 @@ export class Reel {
     this.wash = spec.look?.grade ? gradeWash(spec.look.grade) : null;
     this.rtl = (spec.lang ?? "he") === "he";
     this.tr = makeT(spec.lang ?? "he");
+    this.cues = cuesOf(spec.words ?? []);
+    // With a narration written shot by shot, each clip is on screen exactly while
+    // its line is spoken, and the end card arrives with the closing line.
+    const cuts = spec.cuts;
+    const voiced = cuts && cuts.length === spec.clips.length + 1 && cuts.every((c, i) => i === 0 || c > cuts[i - 1]) ? cuts : null;
+    if (voiced) {
+      const at = (i: number) => (i === 0 ? 0 : VOICE_AT + voiced[i] - 0.12);
+      this.segs = spec.clips.map((clip, i) => ({ start: at(i), len: at(i + 1) - at(i) + (i === spec.clips.length - 1 ? XF : CUT), clip }));
+      this.endStart = at(spec.clips.length);
+      const spokenEnd = VOICE_AT + (spec.words?.[spec.words.length - 1]?.e ?? 0);
+      this.total = Math.max(this.endStart + END, spokenEnd + 2.2);
+      return;
+    }
     let t = 0;
     this.segs = spec.clips.map((clip) => {
       const vd = clip.video && Number.isFinite(clip.video.duration) ? clip.video.duration - 0.08 : Infinity;
       const len = Math.max(1.6, Math.min(spec.clipSeconds, vd));
       const seg = { start: t, len, clip };
-      t += len - XF;
+      t += len - CUT;
       return seg;
     });
     const last = this.segs[this.segs.length - 1];
@@ -123,7 +170,7 @@ export class Reel {
           }
         } else {
           if (!v.paused) v.pause();
-          if (Math.abs(v.currentTime - target) > 0.04) v.currentTime = target;
+          if (Math.abs(v.currentTime - target) > 0.008) v.currentTime = target;
         }
       } else if (local < 0 && local > -0.8) {
         // about to start: park on the first frame
@@ -157,22 +204,24 @@ export class Reel {
     ctx.fillRect(0, 0, spec.width, spec.height);
     if (spec.layout === "split") this.renderSplit(t);
     else this.renderFull(t);
+    this.renderWords(t);
     this.renderEnd(t);
     ctx.restore();
   }
 
   private active(t: number) {
-    const out: { seg: Seg; local: number; alpha: number; index: number }[] = [];
+    const out: { seg: Seg; local: number; alpha: number; zoom: number; index: number }[] = [];
     this.segs.forEach((seg, i) => {
       const local = t - seg.start;
       const isLast = i === this.segs.length - 1;
       if (local < 0 || (!isLast && local > seg.len)) return;
-      out.push({ seg, local, alpha: i === 0 ? 1 : clamp(local / XF), index: i });
+      // the next clip lands almost at once and eases back from a slight push-in
+      out.push({ seg, local, alpha: i === 0 ? 1 : clamp(local / 0.07), zoom: i === 0 ? 1 : 1 + 0.07 * (1 - clamp(local / 0.5)) ** 3, index: i });
     });
     return out;
   }
 
-  private drawMedia(seg: Seg, local: number, x: number, y: number, w: number, h: number, still = false) {
+  private drawMedia(seg: Seg, local: number, x: number, y: number, w: number, h: number, still = false, zoom = 1) {
     const { ctx } = this;
     const { photo, video, motion } = seg.clip;
     if (this.spec.stills) still = true;
@@ -180,6 +229,11 @@ export class Reel {
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
+    if (zoom !== 1) {
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-(x + w / 2), -(y + h / 2));
+    }
     if (this.filter) ctx.filter = this.filter;
     if (!still && video && video.readyState >= 2 && video.videoWidth) {
       const r = coverRect(video.videoWidth, video.videoHeight, w, h);
@@ -339,7 +393,7 @@ export class Reel {
     const H = spec.height;
     for (const a of this.active(t)) {
       ctx.globalAlpha = a.alpha;
-      this.drawMedia(a.seg, a.local, 0, 0, W, H);
+      this.drawMedia(a.seg, a.local, 0, 0, W, H, false, a.zoom);
     }
     ctx.globalAlpha = 1;
     if (t >= this.endStart + XF) return;
@@ -361,19 +415,47 @@ export class Reel {
     // gentle shade at the bottom so lines read on any frame
     const g = ctx.createLinearGradient(0, H * 0.45, 0, H);
     g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(1, `rgba(0,0,0,${bold ? 0.35 : 0.5})`);
+    g.addColorStop(1, `rgba(0,0,0,${spec.stills ? 0.68 : bold ? 0.35 : 0.5})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, H * 0.45, W, H * 0.55);
 
-    if (spec.logo) {
+    // An image ad stands alone: every one carries the price and the call to action.
+    const offer = spec.stills && (info.price || info.cta) ? 13 * u : 0;
+    if (offer) {
+      const base = sf.bottom;
+      let pillW = 0;
+      if (info.cta) {
+        const px = 3.5 * u;
+        ctx.font = `700 ${px}px ${this.fUi}`;
+        pillW = Math.min(maxW * 0.55, ctx.measureText(info.cta).width + 8 * u);
+        const x = rtl ? m : right - pillW;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.roundRect(x, base - 8 * u, pillW, 8 * u, 4 * u);
+        ctx.fill();
+        this.text(info.cta, x + pillW / 2, base - 2.8 * u, px, { align: "center", color: "#17181b", weight: 700, maxW: pillW - 5 * u });
+      }
+      if (info.price) this.text(info.price, edge, base - 2.6 * u, 4.3 * u, { weight: 700, align: side, color: "#ffffff", shadow: true, maxW: maxW - pillW - 4 * u });
+      ctx.fillStyle = "rgba(255,255,255,0.35)";
+      ctx.fillRect(m, base - 10.6 * u, maxW, Math.max(1, 0.12 * u));
+    }
+
+    let logoH = 0;
+    if (spec.logo && spec.logoOnClips) {
       ctx.globalAlpha = clamp((this.endStart - t) / 0.4);
-      this.logoPlate(edge, sf.top, 22 * u, 6 * u, undefined, !rtl);
+      // a stacked logo needs height to be read; a light logo sits on a dark plate
+      const stacked = spec.logo.width / spec.logo.height < 2;
+      this.logoNeedsPlate("#fbf9f4");
+      const lightLogo = (this.logoLum ?? 0) > 0.35;
+      logoH = this.logoPlate(edge, sf.top, 22 * u, (stacked ? 14 : 6) * u, lightLogo ? "rgba(20,23,28,0.86)" : undefined, !rtl);
       ctx.globalAlpha = 1;
     }
 
     // the hook: the first thing seen
     const k = windowed(t, 0.15, hookEnd, 0.45);
-    if (k > 0 && hook) {
+    // with a narration, its words are the text on screen
+    const spoken = this.cues.length > 0;
+    if (k > 0 && hook && !spoken) {
       ctx.globalAlpha = k;
       const lift = (1 - ease(k)) * 3 * u;
       const px = (bold ? 9.6 : 9) * u;
@@ -405,12 +487,12 @@ export class Reel {
     const onScreen = this.active(t).filter((a) => a.seg.clip.render);
     if (onScreen.length) {
       ctx.globalAlpha = Math.max(...onScreen.map((a) => a.alpha));
-      this.text(this.tr("הדמיה להמחשה בלבד", "Render for illustration only"), edge, sf.top + (spec.logo ? 13 : 3) * u, 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
+      this.text(this.tr("הדמיה להמחשה בלבד", "Render for illustration only"), edge, sf.top + (logoH ? logoH + 4 * u : 3 * u), 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
       ctx.globalAlpha = 1;
     }
 
     // one line per space
-    if (spec.labels) {
+    if (spec.labels && !spoken) {
       this.segs.forEach((seg, i) => {
         const text = (seg.clip.caption || seg.clip.label || "").trim();
         if (!text) return;
@@ -423,7 +505,7 @@ export class Reel {
         const px = (bold ? 6.4 : 5.6) * u;
         const lines = this.wrap(text, px, bold ? 700 : 500, this.fDisplay, maxW * 0.86, 2);
         const blockH = lines.length * px * (bold ? 1.52 : 1.18);
-        const y0 = sf.bottom - blockH + px;
+        const y0 = sf.bottom - offer - blockH + px;
         if (!bold) {
           ctx.fillStyle = accent;
           ctx.fillRect(rtl ? right - 7 * u : m, y0 - px - 2.4 * u, 7 * u, Math.max(3, 0.45 * u));
@@ -443,6 +525,80 @@ export class Reel {
     }
   }
 
+  // The narration as captions: a few words at a time, the one being said marked.
+  private renderWords(t: number) {
+    if (!this.cues.length || this.spec.stills) return;
+    // the closing line is spoken over the end card, which carries its own text
+    const fade = clamp((this.endStart - t) / 0.2);
+    if (fade <= 0) return;
+    const at = t - VOICE_AT;
+    const cue = this.cues.find((c) => at >= c.start - 0.04 && at < c.end);
+    if (!cue) return;
+    const { ctx, spec, u } = this;
+    const W = spec.width;
+    const H = spec.height;
+    const font = this.fUi;
+    let px = (this.tall ? 10.5 : 8) * u;
+    const measure = () => {
+      ctx.font = `800 ${px}px ${font}`;
+      const ws = cue.words.map((w) => ctx.measureText(w.w).width);
+      const gap = px * 0.3;
+      return { ws, gap, total: ws.reduce((a, b) => a + b, 0) + gap * (ws.length - 1) };
+    };
+    let m = measure();
+    const maxW = W - 14 * u;
+    if (m.total > maxW) {
+      px *= maxW / m.total;
+      m = measure();
+    }
+    const accent = this.accent;
+    const ink = inkOn(/^#[0-9a-f]{6}$/i.test(accent) ? accent : "#000000");
+    const y = this.tall ? H * 0.68 : this.safe().bottom - 3 * u;
+    const pop = 0.9 + 0.1 * ease(clamp((at - cue.start + 0.04) / 0.12));
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(W / 2, y - px * 0.35);
+    ctx.scale(pop, pop);
+    ctx.translate(-W / 2, -(y - px * 0.35));
+    ctx.direction = this.rtl ? "rtl" : "ltr";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.lineJoin = "round";
+    let x = this.rtl ? W / 2 + m.total / 2 : W / 2 - m.total / 2;
+    cue.words.forEach((w, i) => {
+      const ww = m.ws[i];
+      const cx = this.rtl ? x - ww / 2 : x + ww / 2;
+      x += (this.rtl ? -1 : 1) * (ww + m.gap);
+      const until = cue.words[i + 1]?.s ?? cue.end;
+      const on = at >= w.s - 0.04 && at < until;
+      ctx.save();
+      if (on) {
+        const k = 1 + 0.08 * (1 - clamp((at - w.s + 0.04) / 0.14));
+        ctx.translate(cx, y - px * 0.35);
+        ctx.scale(k, k);
+        ctx.translate(-cx, -(y - px * 0.35));
+        ctx.shadowColor = "rgba(0,0,0,0.35)";
+        ctx.shadowBlur = 2 * u;
+        ctx.shadowOffsetY = 0.5 * u;
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.roundRect(cx - ww / 2 - px * 0.2, y - px * 0.98, ww + px * 0.4, px * 1.34, px * 0.22);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = ink;
+        ctx.fillText(w.w, cx, y);
+      } else {
+        ctx.strokeStyle = "rgba(0,0,0,0.85)";
+        ctx.lineWidth = px * 0.16;
+        ctx.strokeText(w.w, cx, y);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(w.w, cx, y);
+      }
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
   private renderSplit(t: number) {
     const { ctx, spec, u } = this;
     const W = spec.width;
@@ -460,7 +616,7 @@ export class Reel {
     for (const a of this.active(t)) {
       ctx.globalAlpha = a.alpha;
       this.drawMedia(a.seg, a.local, photoX, py, paneW, paneH, true);
-      this.drawMedia(a.seg, a.local, videoX, py, paneW, paneH);
+      this.drawMedia(a.seg, a.local, videoX, py, paneW, paneH, false, a.zoom);
     }
     ctx.globalAlpha = 1;
 
@@ -513,7 +669,9 @@ export class Reel {
     const gap = (h: number) => items.push({ h, at: 0, draw: () => {} });
     const maxW = W - 16 * u;
     if (spec.logo) {
-      const lw = Math.min(40 * u, (spec.logo.width / spec.logo.height) * 11 * u);
+      // a stacked logo needs height to be read; a wide one needs width
+      const ar = spec.logo.width / spec.logo.height;
+      const lw = Math.min(60 * u, ar * (ar < 2 ? 34 : 20) * u);
       const lh = (lw * spec.logo.height) / spec.logo.width;
       const plate = this.logoNeedsPlate(brand);
       items.push({
@@ -538,23 +696,41 @@ export class Reel {
       items.push({ h: 5 * u, at: 0.45, draw: (y) => this.text(info.location, W / 2, y + 4 * u, 3.8 * u, { align: "center", color: ink, weight: 400 }) });
     }
     if (info.price) {
-      gap(3 * u);
-      items.push({ h: 6.4 * u, at: 0.55, draw: (y) => this.text(info.price, W / 2, y + 5 * u, 4.8 * u, { align: "center", color: ink, weight: 600, maxW }) });
+      gap(5 * u);
+      // the price is the offer: the largest line on the card
+      items.push({ h: 10 * u, at: 0.55, draw: (y) => this.text(info.price, W / 2, y + 8 * u, 7.4 * u, { align: "center", color: ink, weight: 700, maxW }) });
     }
     if (info.cta) {
-      gap(5 * u);
+      gap(6 * u);
       items.push({
-        h: 10 * u,
+        h: 12 * u,
         at: 0.7,
         draw: (y) => {
-          const px = 4.2 * u;
+          const px = 4.8 * u;
           ctx.font = `700 ${px}px ${this.fUi}`;
-          const w = Math.min(maxW, ctx.measureText(info.cta).width + 10 * u);
+          const w = Math.min(maxW, ctx.measureText(info.cta).width + 14 * u);
+          // the button breathes, so the eye lands on it
+          const beat = spec.stills ? 0 : Math.max(0, Math.sin((local - 0.7) * Math.PI * 2 * 1.1));
+          const k = 1 + 0.045 * beat;
+          ctx.save();
+          ctx.translate(W / 2, y + 6 * u);
+          ctx.scale(k, k);
+          ctx.globalAlpha *= 0.28 * (1 - beat);
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 0.5 * u;
+          ctx.beginPath();
+          ctx.roundRect(-w / 2 - (1 + 2.4 * beat) * u, -6 * u - (1 + 2.4 * beat) * u, w + (2 + 4.8 * beat) * u, 12 * u + (2 + 4.8 * beat) * u, 8 * u);
+          ctx.stroke();
+          ctx.restore();
+          ctx.save();
+          ctx.translate(W / 2, y + 6 * u);
+          ctx.scale(k, k);
           ctx.fillStyle = ink;
           ctx.beginPath();
-          ctx.roundRect(W / 2 - w / 2, y, w, 10 * u, 5 * u);
+          ctx.roundRect(-w / 2, -6 * u, w, 12 * u, 6 * u);
           ctx.fill();
-          this.text(info.cta, W / 2, y + 6.5 * u, px, { align: "center", color: brand, weight: 700, maxW: w - 6 * u });
+          this.text(info.cta, 0, 1.7 * u, px, { align: "center", color: brand, weight: 700, maxW: w - 8 * u });
+          ctx.restore();
         },
       });
     }
@@ -624,12 +800,15 @@ export class ReelPlayer {
   private raf = 0;
   private clockStart = 0;
   private clockT = 0;
-  private audio?: { el: HTMLAudioElement; ctx: AudioContext; gain: GainNode; dest?: MediaStreamAudioDestinationNode };
+  // music loops under the whole reel; the narration plays once from VOICE_AT and the music ducks under it
+  private audio?: { ctx: AudioContext; out: GainNode; el?: HTMLAudioElement; gain?: GainNode; voice?: HTMLAudioElement; dest?: MediaStreamAudioDestinationNode };
+  private duck = 1;
   private endResolve?: () => void;
 
   constructor(
     readonly reel: Reel,
     private musicUrl?: string,
+    private voiceUrl?: string,
   ) {
     reel.sync(0, false);
     reel.render(0);
@@ -639,17 +818,28 @@ export class ReelPlayer {
   }
 
   private ensureAudio() {
-    if (!this.musicUrl || this.audio) return;
+    if ((!this.musicUrl && !this.voiceUrl) || this.audio) return;
     try {
-      const el = new Audio(this.musicUrl);
-      el.preload = "auto";
-      el.loop = true;
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
-      const src = ctx.createMediaElementSource(el);
-      const gain = ctx.createGain();
-      src.connect(gain).connect(ctx.destination);
-      this.audio = { el, ctx, gain };
+      const out = ctx.createGain();
+      out.connect(ctx.destination);
+      this.audio = { ctx, out };
+      if (this.musicUrl) {
+        const el = new Audio(this.musicUrl);
+        el.preload = "auto";
+        el.loop = true;
+        const gain = ctx.createGain();
+        ctx.createMediaElementSource(el).connect(gain).connect(out);
+        this.audio.el = el;
+        this.audio.gain = gain;
+      }
+      if (this.voiceUrl) {
+        const voice = new Audio(this.voiceUrl);
+        voice.preload = "auto";
+        ctx.createMediaElementSource(voice).connect(out);
+        this.audio.voice = voice;
+      }
     } catch {
       this.audio = undefined;
     }
@@ -660,16 +850,42 @@ export class ReelPlayer {
     return clamp(Math.min(t / 0.6, (total - t) / 1.8));
   }
 
+  // Keeps the narration in step with the reel's clock.
+  private syncVoice(start: boolean) {
+    const v = this.audio?.voice;
+    if (!v) return;
+    const at = this.t - VOICE_AT;
+    const inside = at >= 0 && at < (v.duration || Infinity) - 0.05;
+    if (!inside || !this.playing) {
+      if (!v.paused) v.pause();
+      return;
+    }
+    if (start || v.paused) {
+      v.currentTime = at;
+      v.play().catch(() => {});
+    }
+  }
+
+  private voiceOn() {
+    const v = this.audio?.voice;
+    if (!v) return false;
+    const at = this.t - VOICE_AT;
+    return at >= -0.3 && at < (v.duration || 0) + 0.2;
+  }
+
   play() {
     if (this.playing) return;
     if (this.t >= this.reel.total - 0.05) this.t = 0;
     this.ensureAudio();
     if (this.audio) {
       this.audio.ctx.resume().catch(() => {});
-      this.audio.el.currentTime = this.t % (this.audio.el.duration || Infinity) || 0;
-      this.audio.el.play().catch(() => {});
+      if (this.audio.el) {
+        this.audio.el.currentTime = this.t % (this.audio.el.duration || Infinity) || 0;
+        this.audio.el.play().catch(() => {});
+      }
     }
     this.playing = true;
+    this.syncVoice(true);
     this.clockStart = performance.now();
     this.clockT = this.t;
     this.onState?.(true);
@@ -680,7 +896,8 @@ export class ReelPlayer {
     if (!this.playing) return;
     this.playing = false;
     cancelAnimationFrame(this.raf);
-    this.audio?.el.pause();
+    this.audio?.el?.pause();
+    this.audio?.voice?.pause();
     this.reel.sync(this.t, false);
     this.onState?.(false);
   }
@@ -689,7 +906,8 @@ export class ReelPlayer {
     this.t = clamp(t, 0, this.reel.total);
     this.clockStart = performance.now();
     this.clockT = this.t;
-    if (this.audio) this.audio.el.currentTime = this.t;
+    if (this.audio?.el) this.audio.el.currentTime = this.t % (this.audio.el.duration || Infinity) || 0;
+    this.syncVoice(true);
     this.reel.sync(this.t, this.playing);
     this.reel.render(this.t);
     this.onTime?.(this.t);
@@ -712,13 +930,19 @@ export class ReelPlayer {
         this.t = 0;
         this.clockStart = now;
         this.clockT = 0;
-        if (this.audio) this.audio.el.currentTime = 0;
+        if (this.audio?.el) this.audio.el.currentTime = 0;
+        this.syncVoice(true);
       } else {
         this.pause();
         return;
       }
     }
-    if (this.audio) this.audio.gain.gain.value = this.audioGain(this.t);
+    if (this.audio) {
+      this.syncVoice(false);
+      // ease the music down while the narrator speaks
+      this.duck += ((this.voiceOn() ? DUCK : 1) - this.duck) * 0.08;
+      if (this.audio.gain) this.audio.gain.gain.value = this.audioGain(this.t) * this.duck;
+    }
     this.reel.sync(this.t, true);
     this.reel.render(this.t);
     this.onTime?.(this.t);
@@ -729,7 +953,8 @@ export class ReelPlayer {
     this.pause();
     this.reel.pauseAll();
     if (this.audio) {
-      this.audio.el.pause();
+      this.audio.el?.pause();
+      this.audio.voice?.pause();
       this.audio.ctx.close().catch(() => {});
     }
   }
@@ -744,7 +969,7 @@ export class ReelPlayer {
     if (this.audio) {
       if (!this.audio.dest) {
         this.audio.dest = this.audio.ctx.createMediaStreamDestination();
-        this.audio.gain.connect(this.audio.dest);
+        this.audio.out.connect(this.audio.dest);
       }
       this.audio.dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
     }

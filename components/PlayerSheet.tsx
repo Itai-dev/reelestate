@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ASPECTS, PACES, roomById } from "@/lib/presets";
 import { cropToFrame, decode } from "@/lib/image";
-import { FONT_DISPLAY, FONT_UI, Reel, ReelPlayer, canRecord, type ReelClip } from "@/lib/reel";
+import { FONT_DISPLAY, FONT_UI, Reel, ReelPlayer, canRecord, type ReelClip, type SpokenWord } from "@/lib/reel";
 import type { Info, Media, Settings, Shot } from "./types";
 import { fontStack, loadBrandFonts, type Brand } from "@/lib/brand";
 import { useLang, useT } from "@/components/Lang";
@@ -18,6 +18,9 @@ type Props = {
   logo?: Blob;
   brand?: Brand | null;
   musicUrl?: string;
+  voiceUrl?: string;
+  words?: SpokenWord[];
+  cuts?: number[];
   onClose: () => void;
 };
 
@@ -102,12 +105,15 @@ export default function PlayerSheet(p: Props) {
           logo,
           layout: p.settings.layout,
           labels: p.settings.labels,
+          logoOnClips: p.settings.logoOnClips,
           clipSeconds: PACES[p.settings.pace].seconds,
           look,
           textStyle: p.settings.textStyle ?? "bold",
           lang,
+          words: p.words,
+          cuts: p.cuts,
         });
-        player = new ReelPlayer(reel, p.musicUrl);
+        player = new ReelPlayer(reel, p.musicUrl, p.voiceUrl);
         player.onTime = (x) => setT(x);
         player.onState = (x) => setPlaying(x);
         playerRef.current = player;
