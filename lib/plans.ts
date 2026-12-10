@@ -72,8 +72,8 @@ export const CREDITS_PER_VOICE_CLONE = 3;
 // lighting of it, or the close view the camera approach ends on.
 export const CREDITS_PER_TOUR_IMAGE = 1;
 
-// A typical reel: about 6 spaces at standard quality.
-export const CREDITS_PER_REEL = 6 * CREDITS_PER_CLIP.wan720;
+// A typical reel: about 6 spaces at standard quality, with narration and music.
+export const CREDITS_PER_REEL = 6 * CREDITS_PER_CLIP.wan720 + CREDITS_PER_VOICE + CREDITS_PER_MUSIC;
 
 export const PERIOD_DAYS = 31;
 

@@ -12,8 +12,6 @@ export async function POST(req: Request) {
   const t = await getT();
   const user = await currentUser();
   if (!user) return Response.json({ error: t("צריך להתחבר", "Please sign in") }, { status: 401 });
-  if (!growConfigured()) return Response.json({ error: t("הסליקה עוד לא מחוברת. נסו שוב בקרוב.", "Payments aren't connected yet. Try again soon.") }, { status: 503 });
-
   const body = (await req.json().catch(() => null)) as { product?: string; fullName?: string; phone?: string } | null;
   const item = product(body?.product ?? "");
   if (!item) return Response.json({ error: t("מוצר לא קיים", "No such product") }, { status: 400 });
@@ -30,6 +28,19 @@ export async function POST(req: Request) {
 
   const db = supabaseAdmin();
   await db.from("re_profiles").update({ full_name: fullName, phone, updated_at: new Date().toISOString() } as never).eq("id", user.id);
+
+  // Until card payments are connected, the order waits as a request: the owner
+  // collects the payment directly and approves it on /admin, which grants the credits.
+  if (!growConfigured()) {
+    const { data: open } = await db.from("re_payments").select("id").eq("user_id", user.id).eq("product", item.id).eq("status", "pending").contains("raw", { manual: true }).limit(1);
+    if (!open?.length) {
+      const { error: e } = await db
+        .from("re_payments")
+        .insert({ user_id: user.id, kind: item.kind, product: item.id, amount: item.price, credits: item.credits, raw: { manual: true } } as never);
+      if (e) return Response.json({ error: t("לא הצלחנו לפתוח הזמנה", "We couldn't open the order") }, { status: 500 });
+    }
+    return Response.json({ manual: true });
+  }
 
   const { data: payment, error } = await db
     .from("re_payments")

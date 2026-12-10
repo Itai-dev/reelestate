@@ -7863,3 +7863,8 @@ body:has(.tour-page) .site-foot {
   opacity: 0.5;
   pointer-events: none;
 }
+
+/* the owner's orders desk */
+.admin-order { padding-block: 14px; border-top: 1px solid var(--line, rgba(0,0,0,.1)); display: grid; gap: 6px; }
+.admin-order p { margin: 0; }
+.admin-order input { min-width: 0; flex: 1 1 140px; padding: 8px 10px; border: 1px solid var(--line, rgba(0,0,0,.2)); border-radius: 8px; font: inherit; }
