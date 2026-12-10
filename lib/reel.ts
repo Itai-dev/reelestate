@@ -440,9 +440,14 @@ export class Reel {
       ctx.fillRect(m, base - 10.6 * u, maxW, Math.max(1, 0.12 * u));
     }
 
+    let logoH = 0;
     if (spec.logo && spec.logoOnClips) {
       ctx.globalAlpha = clamp((this.endStart - t) / 0.4);
-      this.logoPlate(edge, sf.top, 22 * u, 6 * u, undefined, !rtl);
+      // a stacked logo needs height to be read; a light logo sits on a dark plate
+      const stacked = spec.logo.width / spec.logo.height < 2;
+      this.logoNeedsPlate("#fbf9f4");
+      const lightLogo = (this.logoLum ?? 0) > 0.35;
+      logoH = this.logoPlate(edge, sf.top, 22 * u, (stacked ? 14 : 6) * u, lightLogo ? "rgba(20,23,28,0.86)" : undefined, !rtl);
       ctx.globalAlpha = 1;
     }
 
@@ -482,7 +487,7 @@ export class Reel {
     const onScreen = this.active(t).filter((a) => a.seg.clip.render);
     if (onScreen.length) {
       ctx.globalAlpha = Math.max(...onScreen.map((a) => a.alpha));
-      this.text(this.tr("הדמיה להמחשה בלבד", "Render for illustration only"), edge, sf.top + (spec.logo && spec.logoOnClips ? 13 : 3) * u, 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
+      this.text(this.tr("הדמיה להמחשה בלבד", "Render for illustration only"), edge, sf.top + (logoH ? logoH + 4 * u : 3 * u), 2.6 * u, { weight: 500, color: "rgba(255,255,255,0.9)", shadow: true });
       ctx.globalAlpha = 1;
     }
 
