@@ -159,6 +159,10 @@ export type ViewSpace = {
 
 export type ViewEntry = { overview: string; x: number; y: number; video?: string };
 
+// The apartment's floor plan as a map of the tour: each space that has a place
+// on it is a point (0..1 across the image), and a click on the point goes there.
+export type ViewPlan = { image: string; points: Record<string, [number, number]> };
+
 // Only spaces whose daylight panorama exists are shown, and only labels that
 // lead to such a space.
 export function viewOf(t: Tour, url: (key: string) => string | undefined): { spaces: ViewSpace[]; entry?: ViewEntry } {

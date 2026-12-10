@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { authConfigured, supabaseAdmin } from "@/lib/supabase";
-import { viewOf, type Tour, type ViewEntry, type ViewSpace } from "@/lib/tour";
+import { viewOf, type Tour, type ViewEntry, type ViewPlan, type ViewSpace } from "@/lib/tour";
+import { DEMO_TOUR_ID, demoTour } from "@/lib/demo-tour";
 import TourPage from "./TourPage";
-import { getT } from "@/lib/i18n-server";
+import { getLang, getT } from "@/lib/i18n-server";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,8 @@ type Row = {
 export type SharedTour = {
   spaces: ViewSpace[];
   entry?: ViewEntry;
+  plan?: ViewPlan;
+  demo?: boolean; // the sample tour: a made-up property
   name: string;
   location: string;
   cta: string;
@@ -36,6 +39,7 @@ const DAY = 60 * 60 * 24;
 // server and hands out day-long addresses for the tour's own files only, so
 // nothing else in the account is exposed.
 const read = cache(async (id: string): Promise<SharedTour | null> => {
+  if (id === DEMO_TOUR_ID) return demoTour(await getLang());
   if (!authConfigured() || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
   const db = supabaseAdmin();
   const { data } = await db.from("re_projects").select("id,user_id,name,data").eq("id", id).maybeSingle();
