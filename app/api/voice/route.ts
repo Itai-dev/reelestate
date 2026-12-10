@@ -61,7 +61,7 @@ type Body = {
   voice?: VoiceId | "mine";
   cloneId?: string; // the agent's own voice, from /api/voice/clone
   seconds?: number; // length of the reel
-  info?: { name?: string; location?: string; price?: string; cta?: string };
+  info?: { name?: string; location?: string; price?: string; cta?: string; phone?: string };
   brand?: { name?: string; tone?: string; vibe?: string[] } | null;
   rooms?: string[];
   captions?: string[];
@@ -88,7 +88,7 @@ The video has ${shots} shots, in a fixed order. Write exactly ${shots} lines, on
 - A shot of the building, the street or the neighbourhood: speak about the building and the area, using only the location and facts given.
 - Every other shot line: PROOF. One benefit the buyer will feel in that room, concrete and visual, not a feature list. Four to eight words. Vary the length.
 - One line in the middle starts with a RE-HOOK in the words of the chosen format (the next reason, the next moment of the day, a short question); avoid the stock phrase "and that's not all".
-- Closing line: the OFFER from the facts given (the price, said briefly, if there is one; no invented urgency) and then ONE call to action. At most twelve words.
+- Closing line: the OFFER from the facts given (the price, said briefly, if there is one; no invented urgency) and then ONE call to action. If a phone number is given, the line ends with it, written out the way it is said aloud (a leading * is said as ${lang === "en" ? "star" : "כוכבית"}, then the digits in natural spoken groups); the number does not count toward the length. At most twelve words.
 Rules: no invented facts (no sizes, prices or features that were not given), no emojis, no hashtags, no brackets, no stage directions. Write numbers as words. ${lang === "en" ? "" : "The Hebrew must be flawless and natural: correct grammar and gender agreement, complete idiomatic phrases a native speaker would actually say, no translated-from-English wording, no abbreviations, acronyms or gershayim, no foreign words, and no word whose reading aloud is ambiguous without niqqud when a clearer synonym exists. Read every line back as a native editor before returning it."} ${lively ? "Exclamation marks where the excitement is real." : ""}
 
 Also return, each as one short sentence for the client to read: "angle" (creative lead: who this ad speaks to and the single selling idea), "director" (how the shots carry the story), "editor" (how it is cut and paced), and "music": the one of afro, deep, amapiano, cinematic that fits this home and audience.
@@ -168,6 +168,7 @@ export async function POST(req: Request) {
         `Location: ${b.info?.location || "-"}`,
         `Price line: ${b.info?.price || "-"}`,
         `Call to action: ${b.info?.cta || "-"}`,
+        `Phone: ${b.info?.phone || "-"}`,
         `Brand: ${b.brand?.name || "-"}; tone: ${b.brand?.tone || "-"}; vibe: ${(b.brand?.vibe ?? []).join(", ") || "-"}`,
         `Shots in order: ${rooms.map((r, i) => `${i + 1}. ${r}${b.captions?.[i] ? ` (${b.captions[i]})` : ""}`).join("; ") || "-"}`,
         typeof b.avoid === "string" && b.avoid.trim()

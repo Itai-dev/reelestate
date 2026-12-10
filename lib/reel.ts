@@ -135,7 +135,7 @@ export class Reel {
       this.segs = spec.clips.map((clip, i) => ({ start: at(i), len: at(i + 1) - at(i) + (i === spec.clips.length - 1 ? XF : CUT), clip }));
       this.endStart = at(spec.clips.length);
       const spokenEnd = VOICE_AT + (spec.words?.[spec.words.length - 1]?.e ?? 0);
-      this.total = Math.max(this.endStart + END, spokenEnd + 1.2);
+      this.total = Math.max(this.endStart + END, spokenEnd + 2.2);
       return;
     }
     let t = 0;
@@ -170,7 +170,7 @@ export class Reel {
           }
         } else {
           if (!v.paused) v.pause();
-          if (Math.abs(v.currentTime - target) > 0.04) v.currentTime = target;
+          if (Math.abs(v.currentTime - target) > 0.008) v.currentTime = target;
         }
       } else if (local < 0 && local > -0.8) {
         // about to start: park on the first frame
@@ -523,7 +523,8 @@ export class Reel {
   // The narration as captions: a few words at a time, the one being said marked.
   private renderWords(t: number) {
     if (!this.cues.length || this.spec.stills) return;
-    const fade = clamp((this.endStart + XF * 0.5 - t) / 0.25);
+    // the closing line is spoken over the end card, which carries its own text
+    const fade = clamp((this.endStart - t) / 0.2);
     if (fade <= 0) return;
     const at = t - VOICE_AT;
     const cue = this.cues.find((c) => at >= c.start - 0.04 && at < c.end);
@@ -663,7 +664,9 @@ export class Reel {
     const gap = (h: number) => items.push({ h, at: 0, draw: () => {} });
     const maxW = W - 16 * u;
     if (spec.logo) {
-      const lw = Math.min(40 * u, (spec.logo.width / spec.logo.height) * 11 * u);
+      // a stacked logo needs height to be read; a wide one needs width
+      const ar = spec.logo.width / spec.logo.height;
+      const lw = Math.min(60 * u, ar * (ar < 2 ? 34 : 20) * u);
       const lh = (lw * spec.logo.height) / spec.logo.width;
       const plate = this.logoNeedsPlate(brand);
       items.push({
@@ -688,23 +691,41 @@ export class Reel {
       items.push({ h: 5 * u, at: 0.45, draw: (y) => this.text(info.location, W / 2, y + 4 * u, 3.8 * u, { align: "center", color: ink, weight: 400 }) });
     }
     if (info.price) {
-      gap(3 * u);
-      items.push({ h: 6.4 * u, at: 0.55, draw: (y) => this.text(info.price, W / 2, y + 5 * u, 4.8 * u, { align: "center", color: ink, weight: 600, maxW }) });
+      gap(5 * u);
+      // the price is the offer: the largest line on the card
+      items.push({ h: 10 * u, at: 0.55, draw: (y) => this.text(info.price, W / 2, y + 8 * u, 7.4 * u, { align: "center", color: ink, weight: 700, maxW }) });
     }
     if (info.cta) {
-      gap(5 * u);
+      gap(6 * u);
       items.push({
-        h: 10 * u,
+        h: 12 * u,
         at: 0.7,
         draw: (y) => {
-          const px = 4.2 * u;
+          const px = 4.8 * u;
           ctx.font = `700 ${px}px ${this.fUi}`;
-          const w = Math.min(maxW, ctx.measureText(info.cta).width + 10 * u);
+          const w = Math.min(maxW, ctx.measureText(info.cta).width + 14 * u);
+          // the button breathes, so the eye lands on it
+          const beat = spec.stills ? 0 : Math.max(0, Math.sin((local - 0.7) * Math.PI * 2 * 1.1));
+          const k = 1 + 0.045 * beat;
+          ctx.save();
+          ctx.translate(W / 2, y + 6 * u);
+          ctx.scale(k, k);
+          ctx.globalAlpha *= 0.28 * (1 - beat);
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 0.5 * u;
+          ctx.beginPath();
+          ctx.roundRect(-w / 2 - (1 + 2.4 * beat) * u, -6 * u - (1 + 2.4 * beat) * u, w + (2 + 4.8 * beat) * u, 12 * u + (2 + 4.8 * beat) * u, 8 * u);
+          ctx.stroke();
+          ctx.restore();
+          ctx.save();
+          ctx.translate(W / 2, y + 6 * u);
+          ctx.scale(k, k);
           ctx.fillStyle = ink;
           ctx.beginPath();
-          ctx.roundRect(W / 2 - w / 2, y, w, 10 * u, 5 * u);
+          ctx.roundRect(-w / 2, -6 * u, w, 12 * u, 6 * u);
           ctx.fill();
-          this.text(info.cta, W / 2, y + 6.5 * u, px, { align: "center", color: brand, weight: 700, maxW: w - 6 * u });
+          this.text(info.cta, 0, 1.7 * u, px, { align: "center", color: brand, weight: 700, maxW: w - 8 * u });
+          ctx.restore();
         },
       });
     }

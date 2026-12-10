@@ -642,7 +642,7 @@ export default function Studio() {
     try {
       const list = shotsRef.current;
       const r = await writeScript({
-        info: { name: info.name, location: info.location, price: info.price, cta: info.cta },
+        info: { name: info.name, location: info.location, price: info.price, cta: info.cta, phone: info.phone },
         brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
         rooms: list.map((s) => (s.room === "other" ? t("חלל", "Space") : label(lang, ROOMS.find((x) => x.id === s.room)!))),
         style: settingsRef.current.textStyle ?? "bold",
@@ -680,7 +680,7 @@ export default function Studio() {
         voice: voiceBy === "mine" && !myVoice ? "f" : voiceBy,
         cloneId: voiceBy === "mine" ? myVoice : undefined,
         seconds: reelSeconds(),
-        info: { name: info.name, location: info.location, price: info.price, cta: info.cta },
+        info: { name: info.name, location: info.location, price: info.price, cta: info.cta, phone: info.phone },
         brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
         rooms: list.map((s) => (s.room === "other" ? t("חלל", "Space") : label(lang, ROOMS.find((x) => x.id === s.room)!))),
         captions: list.map((s) => s.caption ?? ""),
