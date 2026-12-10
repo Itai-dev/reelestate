@@ -30,6 +30,10 @@ type Props = {
   onEdit: (prompt: string, label: string) => void;
   onPickVersion: (url: string) => void;
   editCost: string;
+  others: { id: string; img: string; room: string }[];
+  deriving: string | null;
+  onDerive: (kind: "model" | "site") => void;
+  renderCost: string;
   onClose: () => void;
 };
 
@@ -109,6 +113,8 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
           </div>
         </section>
 
+        {!shot.endId && (
+          <>
         <section className="ed-group" aria-labelledby="ed-motion">
           <h3 id="ed-motion">{t("תנועת מצלמה", "Camera motion")}</h3>
           <div className="chips">
@@ -140,6 +146,9 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
           <input type="checkbox" role="switch" checked={shot.life} onChange={(e) => p.onChange({ life: e.target.checked })} />
         </label>
 
+          </>
+        )}
+
         <details className="prompt">
           <summary>{t("ההנחיה המלאה (למתקדמים)", "Full prompt (advanced)")}{shot.customPrompt ? t(" (נערך ידנית)", " (edited manually)") : ""}</summary>
           <textarea dir="ltr" rows={5} value={promptOf(shot, p.style)} onChange={(e) => p.onChange({ customPrompt: e.target.value })} />
@@ -152,6 +161,47 @@ function Body(p: Props & { view: "video" | "frame"; setView: (v: "video" | "fram
             )}
           </div>
         </details>
+
+        {p.others.length > 0 && (
+          <details className="prompt" open={Boolean(shot.endId)}>
+            <summary>{t("מעבר לתמונה אחרת", "Transition into another image")}</summary>
+            <p className="fine">
+              {t(
+                "הקליפ מתחיל בתמונה הזו ומסתיים בתמונה שבוחרים: תוכנית שהופכת לחדר, מגרש שהופך לבניין, לפני ואחרי.",
+                "The clip starts on this image and ends on the one you choose: a plan that becomes a room, a plot that becomes a building, before and after.",
+              )}
+            </p>
+            <div className="ends">
+              <button type="button" className="chip" aria-pressed={!shot.endId} onClick={() => p.onChange({ endId: undefined })}>
+                {t("בלי מעבר", "No transition")}
+              </button>
+              {p.others.map((o) => (
+                <button key={o.id} type="button" className="end" aria-pressed={shot.endId === o.id} aria-label={label(lang, ROOMS.find((r) => r.id === o.room) ?? ROOMS[0])} onClick={() => p.onChange({ endId: o.id, customPrompt: undefined })}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={o.img} alt="" />
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+
+        {p.canGenerate && (shot.room === "exterior" || shot.room === "area") && !shot.endId && (
+          <details className="prompt">
+            <summary>{t("עוד צילומים מהתמונה הזו", "More shots from this image")}</summary>
+            <p className="fine">
+              {t("מהחזית נוצרת תמונה חדשה שמתווספת לסרטון כצילום.", "A new image is made from the facade and added to the video as a shot.")}
+              {p.renderCost && ` ${p.renderCost}.`}
+            </p>
+            <div className="ed-tools">
+              <button type="button" className="btn btn-quiet btn-small" disabled={Boolean(p.deriving)} onClick={() => p.onDerive("model")}>
+                {p.deriving === "model" ? t("יוצר מודל…", "Making the model…") : t("מודל אדריכלי של הבניין", "Architectural model of the building")}
+              </button>
+              <button type="button" className="btn btn-quiet btn-small" disabled={Boolean(p.deriving)} onClick={() => p.onDerive("site")}>
+                {p.deriving === "site" ? t("יוצר אתר בנייה…", "Making the building site…") : t("מאתר בנייה לבניין גמור", "From building site to finished building")}
+              </button>
+            </div>
+          </details>
+        )}
 
         <div className={`ed-status${shot.status === "error" ? " is-error" : ""}`} aria-live="polite">
           {busy && <span className="spinner" aria-hidden />}

@@ -6,6 +6,7 @@ import Thinking from "./Thinking";
 import { normalize } from "@/lib/image";
 import { checkGeneration, fetchVideo, readPlan, startRender, uploadImage, type PlanSpace } from "@/lib/api";
 import type { RoomId } from "@/lib/presets";
+import type { Shot } from "./types";
 import { useT } from "@/components/Lang";
 
 type Props = {
@@ -13,7 +14,7 @@ type Props = {
   onClose: () => void;
   aspect: string;
   costLine: string;
-  onAdd: (blob: Blob, room: RoomId) => Promise<void>;
+  onAdd: (blob: Blob, room: RoomId, extra?: Partial<Shot>, before?: string) => Promise<string>;
   initialBrief?: string;
 };
 
@@ -36,6 +37,7 @@ export default function RenderSheet(p: Props) {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [urls, setUrls] = useState<{ plan?: string; refs: string[] }>({ refs: [] });
   const [error, setError] = useState("");
+  const [planOpen, setPlanOpen] = useState(true); // open the video on the plan, turning into the first room
 
   const upload = async (f: File) => uploadImage((await normalize(f, 2000)).blob);
 
@@ -62,36 +64,55 @@ export default function RenderSheet(p: Props) {
     setPhase("rendering");
     const refList = [...urls.refs, ...(urls.plan ? [urls.plan] : [])];
     const patch = (i: number, v: Partial<Space>) => setSpaces((xs) => xs.map((x, k) => (k === i ? { ...x, ...v } : x)));
+    const outdoor = new Set(["exterior", "area", "view"]);
+    // Renders finish in any order; they join the project in the planned order.
+    let queue: Promise<void> = Promise.resolve();
+    let opened = false;
     await Promise.all(
-      chosen.map(async ({ s, i }) => {
+      chosen.map(({ s, i }) => {
+       const job = (async (): Promise<Blob | null> => {
         patch(i, { state: "work" });
         const prompt = [
           "Photorealistic professional real-estate photograph, as shot by an architectural photographer.",
+          "One single continuous photograph from one viewpoint. Never a collage, split screen, grid, diptych or several panels.",
           s.scene,
           style ? `Shared style of the whole project: ${style}` : "",
           urls.refs.length ? "Match the materials, colour palette and mood of the reference photos." : "",
           urls.plan ? "The last image is a floor plan, for layout only: follow its window positions, openings and proportions. Do not draw the plan itself; create a new photograph." : "",
-          "Natural light, straight vertical lines, 24mm lens at eye level, tidy and staged, no people, no text, no watermark, no logos.",
-          brief ? `Developer's notes: ${brief}` : "",
+          outdoor.has(s.room) ? "Natural light, straight vertical lines, wide architectural framing, no people, no text, no watermark, no logos." : "Natural light, straight vertical lines, 24mm lens at eye level, tidy and staged, no people, no text, no watermark, no logos.",
+          brief ? `Background on the whole property, for style and context only. Show only the one space described above, not the other rooms: ${brief}` : "",
         ]
           .filter(Boolean)
           .join(" ");
-        try {
-          const { requestId, model } = await startRender(prompt, refList, toRenderAspect[p.aspect] ?? "9:16");
-          for (let n = 0; n < 90; n++) {
-            await new Promise((r) => setTimeout(r, 3000));
-            const st = await checkGeneration(model, requestId).catch(() => null);
-            if (!st || st.status === "queued" || st.status === "rendering") continue;
-            if (st.status === "error") throw new Error(st.error);
-            const blob = await fetchVideo(st.videoUrl);
-            patch(i, { state: "done", preview: URL.createObjectURL(blob) });
-            await p.onAdd(new File([blob], `${s.room}.jpg`, { type: blob.type || "image/jpeg" }), s.room as RoomId);
-            return;
-          }
-          throw new Error(t("לקח יותר מדי זמן", "It took too long"));
-        } catch {
-          patch(i, { state: "error" });
+        // One more try when a render fails; they do, now and then.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const { requestId, model } = await startRender(prompt, refList, toRenderAspect[p.aspect] ?? "9:16");
+            for (let n = 0; n < 90; n++) {
+              await new Promise((r) => setTimeout(r, 3000));
+              const st = await checkGeneration(model, requestId).catch(() => null);
+              if (!st || st.status === "queued" || st.status === "rendering") continue;
+              if (st.status === "error") throw new Error(st.error);
+              const blob = await fetchVideo(st.videoUrl);
+              patch(i, { state: "done", preview: URL.createObjectURL(blob) });
+              return blob;
+            }
+          } catch {}
         }
+        patch(i, { state: "error" });
+        return null;
+       })();
+       queue = queue.then(async () => {
+         const blob = await job;
+         if (!blob) return;
+         const id = await p.onAdd(new File([blob], `${s.room}.jpg`, { type: blob.type || "image/jpeg" }), s.room as RoomId).catch(() => undefined);
+         // The first interior opens from the plan: a transition shot placed just before it.
+         if (id && plan && planOpen && !opened && !outdoor.has(s.room)) {
+           opened = true;
+           await p.onAdd(plan, s.room as RoomId, { endId: id, render: false }, id).catch(() => {});
+         }
+       });
+       return queue;
       }),
     );
   };
@@ -123,6 +144,15 @@ export default function RenderSheet(p: Props) {
             <span>{t("כמה מילים על הנכס", "A few words about the property")}</span>
             <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={t("למשל: דירת 4 חדרים בקומה 12, סגנון ים-תיכוני, פרקט אלון, מטבח עם אי, נוף לים", "e.g. 4-room apartment on the 12th floor, Mediterranean style, oak parquet, kitchen with an island, sea view")} />
           </label>
+          {plan && (
+            <label className="toggle">
+              <span>
+                <b>{t("פתיחה מהתוכנית", "Open on the plan")}</b>
+                <small>{t("הסרטון נפתח בתוכנית שהופכת לחדר הראשון", "The video opens on the plan, which turns into the first room")}</small>
+              </span>
+              <input type="checkbox" role="switch" checked={planOpen} onChange={(e) => setPlanOpen(e.target.checked)} />
+            </label>
+          )}
           {error && <p className="error-inline">{error}</p>}
           <button type="button" className="btn btn-primary" onClick={read} disabled={!plan && !refs.length && !brief.trim()}>
             {t("המשך: הצעת חללים", "Next: suggest spaces")}

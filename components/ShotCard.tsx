@@ -70,7 +70,7 @@ export default function ShotCard({ shot, index, aspect, img, vid, stale, onOpen 
       <span className="card-text">
         <b>{room.id === "other" ? t("חלל", "Space") : label(lang, room)}</b>
         <span>
-          {label(lang, MOTIONS[shot.motion])}, {label(lang, LIGHTS[shot.light])}
+          {shot.endId ? t("מעבר לתמונה אחרת", "Transition into another image") : <>{label(lang, MOTIONS[shot.motion])}, {label(lang, LIGHTS[shot.light])}</>}
         </span>
       </span>
     </button>

@@ -421,7 +421,7 @@ type Vision = {
   name?: string;
 };
 
-const VISION_MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-2.5-flash";
+const VISION_MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-3.8-flash";
 
 async function lookAt(images: string[], facts: string, lang: Lang): Promise<Vision | null> {
   const en = lang === "en";
@@ -444,7 +444,7 @@ Facts:
 ${facts}`;
   const run = async (urls: string[]) => {
     const res = await fal().subscribe("openrouter/router/vision", {
-      input: { prompt, image_urls: urls, model: VISION_MODEL, temperature: 0.3, max_tokens: 900 } as never,
+      input: { prompt, image_urls: urls, model: VISION_MODEL, temperature: 0.3, max_tokens: 3000, reasoning: true } as never,
     });
     const out = String((res.data as { output?: string })?.output ?? "");
     const json = out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1);

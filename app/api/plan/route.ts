@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-2.5-flash";
+const MODEL = process.env.BRAND_VISION_MODEL || "google/gemini-3.8-flash";
 
 // Reads a floor plan and reference images and proposes the spaces to render.
 export async function POST(req: Request) {
@@ -33,11 +33,11 @@ Return ONLY JSON:
  "style": "English, max 60 words: the shared interior/exterior style for all renders (materials, palette, light, furniture style), taken from the references and brief",
  "spaces": [ {"room": one of [${ids}], "title": "${lang === "en" ? "short English name, e.g. Living room opening to the balcony" : "short Hebrew name, e.g. סלון עם יציאה למרפסת"}", "scene": "English, max 50 words: what this render shows, camera position and view direction, key features from the plan (windows, openings, balcony, island), realistic furniture"} ]
 }
-Propose 4 to 8 spaces in the order of a home tour (exterior first if relevant). Only spaces that exist in the plan or brief.`;
+Propose 6 to 9 spaces in the order a buyer discovers the home. Always open with the building itself (room "exterior": the whole facade from the street or from the air, in the architecture the brief implies) and follow it with the place it stands in (room "area": the street and neighbourhood, true to the city or district named in the brief, with no invented landmarks). Then the interior spaces that exist in the plan or brief, and close on the balcony or the view. Every scene is one photograph from one camera position showing one space: never describe two rooms or two views in one scene. The "area" scene is shot outdoors at street level or from the air, never from inside the home or its balcony.`;
 
   try {
     const res = await fal().subscribe("openrouter/router/vision", {
-      input: { prompt, image_urls: [plan, ...refs].filter(Boolean), model: MODEL, temperature: 0.4, max_tokens: 1500 } as never,
+      input: { prompt, image_urls: [plan, ...refs].filter(Boolean), model: MODEL, temperature: 0.4, max_tokens: 4000, reasoning: true } as never,
     });
     const out = String((res.data as { output?: string })?.output ?? "");
     const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)) as { style?: string; spaces?: { room?: string; title?: string; scene?: string }[] };

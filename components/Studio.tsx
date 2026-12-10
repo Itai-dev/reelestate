@@ -28,6 +28,7 @@ import { refreshMe, useMe } from "./SiteNav";
 import { load, remove, save } from "@/lib/store";
 import {
   checkGeneration,
+  startRender,
   fetchVideo,
   getConfig,
   ApiError,
@@ -37,6 +38,11 @@ import {
   startEdit,
   understand,
   writeScript,
+  makeVoice,
+  type SpokenWord,
+  type Crew,
+  cloneVoice,
+  makeMusic,
   type Action,
   startGeneration,
   uploadImage,
@@ -55,6 +61,7 @@ import { IconCheck, IconChevron, IconFrame, IconPlay, IconPlus, IconSpark, IconF
 import { statusLine } from "./ShotCard";
 import Thinking from "./Thinking";
 import RenderSheet from "./RenderSheet";
+import LogoMaker from "./LogoMaker";
 import ChangeBar, { type Change } from "./ChangeBar";
 import { loadBrandFonts, type Brand } from "@/lib/brand";
 import { download as cloudDownload, getProject, getUser, saveProject, sb, signInWithGoogle, upload as cloudUpload, type CloudProject } from "@/lib/cloud";
@@ -70,8 +77,10 @@ type Files = {
   tourSrc: Record<string, string>;
   logo?: string;
   music?: string;
+  voice?: string;
 };
-type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
+type VoiceBy = "f" | "m" | "f2" | "m2" | "mine";
+type Saved = { shots: Shot[]; info: Info; settings: Settings; musicName?: string; voiceText?: string; voiceBy?: VoiceBy; voiceWords?: SpokenWord[]; voiceCuts?: { for: string; at: number[] } | null; crew?: Crew | null; brand?: Brand | null; tour?: Tour | null; savedAt?: number; files?: Files };
 const NO_FILES = (): Files => ({ img: {}, vid: {}, vidSrc: {}, tour: {}, tourSrc: {} });
 
 // Empties the browser copy of the current project (its photos, clips, logo and music).
@@ -84,6 +93,7 @@ async function clearLocal() {
   if (saved?.tour) for (const k of tourKeys(saved.tour)) await remove(localKey(k));
   await remove("logo");
   await remove("music");
+  await remove("voice");
   await remove("project");
 }
 
@@ -109,6 +119,7 @@ async function importCloud(c: CloudProject) {
   );
   if (files.logo) await save("logo", await cloudDownload(files.logo).catch(() => null));
   if (files.music) await save("music", await cloudDownload(files.music).catch(() => null));
+  if (files.voice) await save("voice", await cloudDownload(files.voice).catch(() => null));
   await save("project", { ...d, shots, files, savedAt: new Date(c.updated_at).getTime() });
 }
 
@@ -130,6 +141,39 @@ export default function Studio() {
   const [media, setMedia] = useState<Media>({});
   const [logo, setLogo] = useState<{ blob: Blob; url: string } | null>(null);
   const [music, setMusic] = useState<{ blob: Blob; url: string; name: string } | null>(null);
+  const [voice, setVoice] = useState<{ blob: Blob; url: string } | null>(null);
+  const [voiceText, setVoiceText] = useState("");
+  const [voiceBy, setVoiceBy] = useState<VoiceBy>("f");
+  const [voiceWords, setVoiceWords] = useState<SpokenWord[]>([]);
+  // when the narration reaches each shot's line, for the shots it was written for
+  const [voiceCuts, setVoiceCuts] = useState<{ for: string; at: number[] } | null>(null);
+  const [crew, setCrew] = useState<Crew | null>(null);
+  // the agent's own voice, kept in this browser across projects
+  const [myVoice, setMyVoice] = useState("");
+  const [myVoiceOk, setMyVoiceOk] = useState(false);
+  const [cloning, setCloning] = useState(false);
+  useEffect(() => {
+    try {
+      setMyVoice(localStorage.getItem("re_my_voice") ?? "");
+    } catch {}
+  }, []);
+  const makeMyVoice = async (file: File) => {
+    setCloning(true);
+    try {
+      const id = await cloneVoice(file);
+      setMyVoice(id);
+      setVoiceBy("mine");
+      try {
+        localStorage.setItem("re_my_voice", id);
+      } catch {}
+      refreshMe();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : t("לא הצלחנו ליצור את הקול", "We couldn't create the voice"));
+    }
+    setCloning(false);
+  };
+  const [crewStep, setCrewStep] = useState(0); // 1 creative, 2 director, 3 voice, 4 editor
+  const [sounding, setSounding] = useState<"" | "music" | "voice">("");
   const [adding, setAdding] = useState(0);
   const [player, setPlayer] = useState(false);
   const [pw, setPw] = useState("");
@@ -165,6 +209,8 @@ export default function Studio() {
   logoRef.current = logo;
   const musicRef = useRef(music);
   musicRef.current = music;
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
   const downloading = useRef(new Set<string>());
   const downloadedFrom = useRef(new Map<string, string>()); // shot id -> clip url already saved locally
   const polling = useRef(false);
@@ -173,7 +219,7 @@ export default function Studio() {
   const [cloud, setCloud] = useState<"off" | "saving" | "saved" | "error">("off");
   const pid = useRef("");
   const files = useRef<Files>(NO_FILES());
-  const dirty = useRef({ logo: false, music: false });
+  const dirty = useRef({ logo: false, music: false, voice: false });
 
   // the interactive tour: made here so it keeps going while its sheet is closed
   const tourApi = useTour({
@@ -269,6 +315,13 @@ export default function Studio() {
         if (lg) setLogo({ blob: lg, url: URL.createObjectURL(lg) });
         const mu = await load<Blob>("music");
         if (mu) setMusic({ blob: mu, url: URL.createObjectURL(mu), name: saved.musicName ?? t("מוזיקה", "Music") });
+        const vo = await load<Blob>("voice");
+        if (vo) setVoice({ blob: vo, url: URL.createObjectURL(vo) });
+        if (saved.voiceText) setVoiceText(saved.voiceText);
+        if (saved.voiceBy) setVoiceBy(saved.voiceBy);
+        if (vo && saved.voiceWords) setVoiceWords(saved.voiceWords);
+        if (vo && saved.voiceCuts) setVoiceCuts(saved.voiceCuts);
+        if (saved.crew) setCrew(saved.crew);
         await tourApi.open(saved.tour);
       }
       setHydrated(true);
@@ -283,12 +336,12 @@ export default function Studio() {
   const latest = useRef<Saved | null>(null);
   useEffect(() => {
     if (!hydrated) return;
-    latest.current = { shots, info, settings, musicName: music?.name, brand, tour, savedAt: Date.now(), files: files.current };
+    latest.current = { shots, info, settings, musicName: music?.name, voiceText, voiceBy, voiceWords, voiceCuts, crew, brand, tour, savedAt: Date.now(), files: files.current };
     const id = setTimeout(async () => {
       if ((await load<string>("projectId")) === pid.current) save("project", latest.current);
     }, 400);
     return () => clearTimeout(id);
-  }, [hydrated, shots, info, settings, music, brand, tour]);
+  }, [hydrated, shots, info, settings, music, voiceText, voiceBy, voiceWords, voiceCuts, crew, brand, tour]);
   useEffect(() => {
     const flush = () => {
       if (latest.current && document.visibilityState === "hidden") save("project", latest.current);
@@ -344,7 +397,7 @@ export default function Studio() {
   }, [hydrated]);
 
   // A render made from the plan joins the project like a photo, marked as a render.
-  const addRender = async (file: Blob, room: RoomId) => {
+  const addRender = async (file: Blob, room: RoomId, extra?: Partial<Shot>, before?: string) => {
     const { blob, w, h } = await normalize(file);
     const id = uid();
     blobs.current.set(id, blob);
@@ -352,11 +405,58 @@ export default function Studio() {
     const url = URL.createObjectURL(blob);
     const motion = ROOMS.find((r) => r.id === room)?.motion ?? "push_in";
     setMedia((m) => ({ ...m, [id]: { img: url } }));
-    setShots((prev) => [...prev, { id, room, motion, light: "day", life: false, fx: 0.5, fy: 0.5, imgW: w, imgH: h, status: "idle", render: true }]);
+    const shot: Shot = { id, room, motion, light: "day", life: false, fx: 0.5, fy: 0.5, imgW: w, imgH: h, status: "idle", render: true, ...extra };
+    setShots((prev) => {
+      const at = before ? prev.findIndex((x) => x.id === before) : -1;
+      return at < 0 ? [...prev, shot] : [...prev.slice(0, at), shot, ...prev.slice(at)];
+    });
+    return id;
+  };
+
+  // From one photo of the building, two more shots the product sells: an
+  // architectural scale model of it, and the building site that grows into it.
+  const [deriving, setDeriving] = useState<string | null>(null);
+  const derive = async (id: string, kind: "model" | "site") => {
+    const s = shotsRef.current.find((x) => x.id === id);
+    const blob = blobs.current.get(id);
+    if (!s || !blob || deriving) return;
+    setDeriving(kind);
+    try {
+      const { w, h } = ASPECTS[settingsRef.current.aspect];
+      const ref = await uploadImage(await (await cropToFrame(blob, w, h, s.fx, s.fy)).blob());
+      const prompt =
+        kind === "model"
+          ? "A physical architectural scale model of exactly the building in the reference image: same massing, facade, balconies and proportions, built as a finely crafted white and pale wood maquette with tiny model trees. It stands alone on a clean stone plinth in a calm presentation studio with soft warm light and a plain blurred backdrop. No city around it, no other buildings, no people, no text, no logos. Photorealistic product photograph, shallow depth of field."
+          : "The same place from exactly the same camera viewpoint and framing as the reference image, but before the building was built: an active construction site on the same plot, with foundations, a concrete frame rising only a few floors, scaffolding and a tower crane. Keep the surroundings, street, sky and light of the reference unchanged. No people, no text, no logos. Photorealistic photograph.";
+      const { requestId, model } = await startRender(prompt, [ref], { "9:16": "9:16", "4:5": "3:4", "1:1": "1:1", "16:9": "16:9" }[settingsRef.current.aspect] ?? "9:16");
+      refreshMe();
+      for (let n = 0; n < 90; n++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const st = await checkGeneration(model, requestId).catch(() => null);
+        if (!st || st.status === "queued" || st.status === "rendering") continue;
+        if (st.status === "error") throw new Error(st.error);
+        const out = await fetchVideo(st.videoUrl);
+        if (kind === "model")
+          await addRender(out, s.room, {
+            motion: "orbit",
+            customPrompt:
+              "Photorealistic video of an architectural scale model on a plinth. The camera orbits slowly and smoothly around the model, shallow depth of field, soft warm studio light. Keep the model exactly as in the photo. It stays a miniature model throughout. No people, no text.",
+          });
+        else await addRender(out, s.room, { endId: id }, id);
+        setNotice(kind === "model" ? t("נוסף צילום של מודל הבניין.", "A shot of the building model was added.") : t("נוסף צילום מעבר: מאתר הבנייה לבניין הגמור.", "A transition shot was added: from the building site to the finished building."));
+        return;
+      }
+      throw new Error(t("היצירה לקחה יותר מדי זמן", "The render took too long"));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      setNotice(code === "no_credits" ? t("נגמרו הקרדיטים.", "You're out of credits.") : code === "auth" ? t("צריך להתחבר כדי ליצור הדמיה.", "Sign in to create a render.") : e instanceof Error ? e.message : t("היצירה נכשלה", "Generation failed"));
+    } finally {
+      setDeriving(null);
+    }
   };
 
   const removeShot = (id: string) => {
-    setShots((prev) => prev.filter((s) => s.id !== id));
+    setShots((prev) => prev.filter((s) => s.id !== id).map((s) => (s.endId === id ? { ...s, endId: undefined } : s)));
     const m = media[id];
     if (m) {
       URL.revokeObjectURL(m.img);
@@ -456,6 +556,11 @@ export default function Studio() {
           dirty.current.music = false;
         }
         if (!musicRef.current) f.music = undefined;
+        if (voiceRef.current && (dirty.current.voice || !f.voice)) {
+          f.voice = await cloudUpload(`${base}/voice`, voiceRef.current.blob);
+          dirty.current.voice = false;
+        }
+        if (!voiceRef.current) f.voice = undefined;
         const l = latest.current;
         const first = shotsRef.current[0];
         await saveProject({
@@ -478,7 +583,7 @@ export default function Studio() {
     };
     const t = setTimeout(run, 2000);
     return () => clearTimeout(t);
-  }, [hydrated, user, shots, info, settings, brand, media, logo, music, tour]);
+  }, [hydrated, user, shots, info, settings, brand, media, logo, music, voice, tour]);
 
   // ---------- brand ----------
   const setLogoBlob = (blob: Blob) => {
@@ -524,8 +629,14 @@ export default function Studio() {
   const live = config?.mode === "live" || config?.mode === "mock";
   const locked = Boolean(config?.protected && !pw);
 
+  // A clip made at a lower quality than the one now chosen is made again; choosing a lower one keeps what exists.
+  const RANK = { standard: 0, hd: 1, premium: 2 } as const;
+  const belowQuality = (s: Shot) => {
+    const k = s.modelKey;
+    return s.status === "done" && Boolean(k) && !String(k).startsWith("edit") && RANK[qualityOf(k as Parameters<typeof qualityOf>[0])] < RANK[qualityOf(settings.model)];
+  };
   const needsGeneration = (s: Shot) =>
-    !BUSY.has(s.status) && (s.status === "idle" || s.status === "error" || (s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style)));
+    !BUSY.has(s.status) && (s.status === "idle" || s.status === "error" || (s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style)) || belowQuality(s));
 
   const generate = async (id: string) => {
     const s = shotsRef.current.find((x) => x.id === id);
@@ -538,7 +649,11 @@ export default function Studio() {
       const { w, h } = ASPECTS[aspect];
       const cropped = await (await cropToFrame(blob, w, h, s.fx, s.fy)).blob();
       const imageUrl = await uploadImage(cropped);
-      const requestId = await startGeneration(model, imageUrl, promptOf(s, styleRef.current));
+      // A transition shot ends on another shot's image, framed the same way.
+      const end = s.endId ? shotsRef.current.find((x) => x.id === s.endId) : undefined;
+      const endBlob = end && blobs.current.get(end.id);
+      const endUrl = end && endBlob ? await uploadImage(await (await cropToFrame(endBlob, w, h, end.fx, end.fy)).blob()) : undefined;
+      const requestId = await startGeneration(model, imageUrl, promptOf(s, styleRef.current), endUrl);
       update(id, { status: "queued", requestId, modelKey: model, pendingSig: sig, position: undefined });
       refreshMe();
     } catch (e) {
@@ -580,7 +695,7 @@ export default function Studio() {
     try {
       const list = shotsRef.current;
       const r = await writeScript({
-        info: { name: info.name, location: info.location, price: info.price, cta: info.cta },
+        info: { name: info.name, location: info.location, price: info.price, cta: info.cta, phone: info.phone },
         brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
         rooms: list.map((s) => (s.room === "other" ? t("חלל", "Space") : label(lang, ROOMS.find((x) => x.id === s.room)!))),
         style: settingsRef.current.textStyle ?? "bold",
@@ -594,6 +709,82 @@ export default function Studio() {
       setNotice(e instanceof Error ? e.message : t("לא הצלחנו לכתוב טקסטים", "We couldn't write the text"));
     }
     setWriting(false);
+  };
+
+  // ---------- sound: narration (ElevenLabs) and music (Suno) ----------
+  const reelSeconds = () => {
+    const n = shotsRef.current.length;
+    return Math.max(8, n * PACES[settingsRef.current.pace].seconds - Math.max(0, n - 1) * 0.6 + 3.6);
+  };
+  const soundError = (e: unknown, fallback: string) => {
+    if (e instanceof ApiError && e.code === "no_credits") setNotice(t("נגמרו הקרדיטים. אפשר להוסיף בעמוד המחירים.", "You're out of credits. You can add more on the pricing page."));
+    else setNotice(e instanceof Error ? e.message : fallback);
+  };
+  // rewrite: a new text is written for the reel; otherwise the text in the box is read as it is
+  const createVoice = async (rewrite: boolean): Promise<Crew | null> => {
+    if (sounding) return null;
+    setSounding("voice");
+    let made: Crew | null = null;
+    try {
+      const list = shotsRef.current;
+      const r = await makeVoice({
+        text: rewrite ? "" : voiceText.trim(),
+        avoid: rewrite && (crew || voiceText) ? `angle: ${crew?.angle ?? "-"}; music: ${crew?.music ?? "-"}; script: ${voiceText.replace(/\n/g, " / ")}` : undefined,
+        voice: voiceBy === "mine" && !myVoice ? "f" : voiceBy,
+        cloneId: voiceBy === "mine" ? myVoice : undefined,
+        seconds: reelSeconds(),
+        info: { name: info.name, location: info.location, price: info.price, cta: info.cta, phone: info.phone },
+        brand: brand ? { name: brand.name, tone: brand.tone, vibe: brand.vibe } : null,
+        rooms: list.map((s) => (s.room === "other" ? t("חלל", "Space") : label(lang, ROOMS.find((x) => x.id === s.room)!))),
+        captions: list.map((s) => s.caption ?? ""),
+      });
+      if (voiceRef.current) URL.revokeObjectURL(voiceRef.current.url);
+      setVoice({ blob: r.blob, url: URL.createObjectURL(r.blob) });
+      setVoiceText(r.text);
+      setVoiceWords(r.words);
+      setVoiceCuts(r.cuts ? { for: list.map((x) => x.id).join(","), at: r.cuts } : null);
+      if (r.crew) setCrew(r.crew);
+      made = r.crew;
+      dirty.current.voice = true;
+      save("voice", r.blob);
+      refreshMe();
+    } catch (e) {
+      soundError(e, t("לא הצלחנו ליצור קריינות", "We couldn't create the narration"));
+    }
+    setSounding("");
+    return made;
+  };
+  // The whole crew in one go: the script shot by shot, the recording, then music picked for it.
+  const produce = async () => {
+    if (sounding) return;
+    setCrewStep(1);
+    const tick = setTimeout(() => setCrewStep((x) => (x === 1 ? 2 : x)), 2500);
+    const tock = setTimeout(() => setCrewStep((x) => (x === 2 ? 3 : x)), 6000);
+    const made = await createVoice(true);
+    clearTimeout(tick);
+    clearTimeout(tock);
+    if (made) {
+      setCrewStep(4);
+      const genre = made.music as Settings["musicGenre"];
+      setSettings((x) => ({ ...x, musicGenre: genre }));
+      await createMusic(genre);
+    }
+    setCrewStep(0);
+  };
+  const createMusic = async (genre?: Settings["musicGenre"]) => {
+    if (sounding) return;
+    setSounding("music");
+    try {
+      const r = await makeMusic({ genre: genre ?? settingsRef.current.musicGenre ?? (settingsRef.current.textStyle === "calm" ? "cinematic" : "deep"), style: settingsRef.current.textStyle ?? "bold", vibe: brand?.vibe, photoStyle: brand?.photoStyle, seconds: reelSeconds() });
+      if (musicRef.current) URL.revokeObjectURL(musicRef.current.url);
+      setMusic({ blob: r.blob, url: URL.createObjectURL(r.blob), name: t("מוזיקה שנוצרה לסרטון", "Music made for this reel") });
+      dirty.current.music = true;
+      save("music", r.blob);
+      refreshMe();
+    } catch (e) {
+      soundError(e, t("לא הצלחנו ליצור מוזיקה", "We couldn't create the music"));
+    }
+    setSounding("");
   };
 
   // ---------- one-line changes ----------
@@ -744,7 +935,7 @@ export default function Studio() {
     const r = ROOMS.find((x) => x.id === id);
     return r ? label(lang, r) : undefined;
   };
-  const isStale = (s: Shot) => s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style);
+  const isStale = (s: Shot) => (s.status === "done" && s.genSig !== sigOf(s, settings.aspect, style)) || belowQuality(s);
   const openCard = (id: string) => {
     setLastShot(id);
     setOpenShot(id);
@@ -973,6 +1164,9 @@ export default function Studio() {
               ) : (
                 <>
                   {adding > 0 && <Thinking compact lines={[t(`מוסיף ${adding} תמונות`, `Adding ${pl(adding, "photo", "photos")}`), t("מקטין ומיישר אותן", "Resizing and straightening them")]} />}
+                  {shots.length >= 3 && !shots.some((x) => x.room === "exterior" || x.room === "area") && (
+                    <p className="fine">{t("חסרים הבניין והסביבה. סרטון שפותח בחזית הבניין וברחוב מוכר טוב יותר: הוסיפו תמונה של הבניין מבחוץ ותמונה מהשכונה, או צרו להן הדמיה.", "The building and its surroundings are missing. A video that opens on the facade and the street sells better: add a photo of the building from outside and one of the neighbourhood, or render them.")}</p>
+                  )}
                   <div className="toolbar">
                     <span>{t(`${shots.length} חללים, לפי סדר ההופעה בסרטון`, `${pl(shots.length, "space", "spaces")}, in the order they appear in the video`)}</span>
                     <span className="toolbar-links">
@@ -1099,6 +1293,7 @@ export default function Studio() {
                     </span>
                   </label>
                 </div>
+                <LogoMaker name={info.name || brand?.name || ""} color={info.brand} onLogo={setLogoBlob} />
               </div>
             </section>
           )}
@@ -1289,6 +1484,15 @@ export default function Studio() {
                       </span>
                       <input type="checkbox" role="switch" checked={settings.labels} onChange={(e) => setSettings({ ...settings, labels: e.target.checked })} />
                     </label>
+                    {logo && (
+                      <label className="toggle">
+                        <span>
+                          <b>{t("לוגו לאורך הסרטון", "Logo throughout the video")}</b>
+                          <small>{t("כבוי: הלוגו מופיע רק במסך הסיום", "Off: the logo shows on the end card only")}</small>
+                        </span>
+                        <input type="checkbox" role="switch" checked={!!settings.logoOnClips} onChange={(e) => setSettings({ ...settings, logoOnClips: e.target.checked })} />
+                      </label>
+                    )}
                     <div className="toggle">
                       <span>
                         <b>{t("מוזיקה", "Music")}</b>
@@ -1324,8 +1528,147 @@ export default function Studio() {
                           />
                           {music ? t("החלפה", "Replace") : t("העלאה", "Upload")}
                         </label>
+                        {live && (
+                          <>
+                          <select className="voice-pick" value={settings.musicGenre ?? (settings.textStyle === "calm" ? "cinematic" : "deep")} onChange={(e) => setSettings((x) => ({ ...x, musicGenre: e.target.value as Settings["musicGenre"] }))} aria-label={t("סגנון מוזיקה", "Music style")}>
+                            <option value="deep">{t("דיפ האוס", "Deep house")}</option>
+                            <option value="afro">{t("אפרו האוס", "Afro house")}</option>
+                            <option value="amapiano">{t("אמפיאנו", "Amapiano")}</option>
+                            <option value="cinematic">{t("סינמטי", "Cinematic")}</option>
+                          </select>
+                          <button type="button" className="btn btn-outline btn-small" disabled={!!sounding || !shots.length} onClick={() => createMusic()}>
+                            {sounding === "music" ? <span className="spinner" /> : null}
+                            {sounding === "music" ? t("יוצר, כדקה…", "Creating, about a minute…") : t("יצירה ב-AI", "Create with AI")}
+                          </button>
+                          </>
+                        )}
                       </span>
                     </div>
+                    {live && (
+                      <div className="field crew">
+                        <div className="toggle">
+                          <span>
+                            <b>{t("צוות ההפקה", "The production crew")}</b>
+                            <small>{t("קריאייטיב פרפורמנס, במאי ועורך, כולם AI: הוק שעוצר גלילה, שורה לכל שוט, חיתוך על המילים, כתוביות ומוזיקה", "A performance creative, a director and an editor, all AI: a scroll-stopping hook, a line per shot, cuts on the words, captions and music")}</small>
+                          </span>
+                          <button type="button" className="btn btn-primary btn-small" disabled={!!sounding || !!crewStep || !shots.length} onClick={produce}>
+                            {crewStep ? <span className="spinner" /> : null}
+                            {crewStep ? t("הצוות עובד…", "The crew is working…") : crew ? t("הפקה מחדש", "Produce again") : t("הפקה מלאה", "Full production")}
+                          </button>
+                        </div>
+                        {crewStep > 0 && (
+                          <ol className="crew-steps">
+                            {[
+                              t("קריאייטיב: זווית מכירה והוק", "Creative: the selling angle and the hook"),
+                              t("במאי: שורה לכל שוט", "Director: a line for every shot"),
+                              t("עורך לשון: בדיקת העברית, מילה במילה", "Language editor: the Hebrew is checked, word by word"),
+                              t("קריינות: המתווך מקליט, ומאזינים להקלטה", "Narration: the agent records, and the take is listened to"),
+                              t("עורך: חיתוך על המילים ומוזיקה", "Editor: cuts on the words, and music"),
+                            ].map((x, i) => (
+                              <li key={i} data-state={crewStep > [1, 2, 3, 3, 4][i] || (i === 2 && crewStep === 3) ? "done" : crewStep === [1, 2, 3, 3, 4][i] ? "now" : "next"}>{x}</li>
+                            ))}
+                          </ol>
+                        )}
+                        {crew && !crewStep && (
+                          <dl className="crew-notes">
+                            <dt>{t("קריאייטיב", "Creative")}</dt>
+                            <dd>{crew.angle}</dd>
+                            <dt>{t("במאי", "Director")}</dt>
+                            <dd>{crew.director}</dd>
+                            <dt>{t("עורך", "Editor")}</dt>
+                            <dd>{crew.editor}</dd>
+                            {crew.check && (
+                              <>
+                                <dt>{t("עורך לשון", "Language editor")}</dt>
+                                <dd>
+                                  {crew.check.edited ? (crew.check.fixes.length ? t(`תוקנו ${crew.check.fixes.length} ניסוחים: ${crew.check.fixes.join(" · ")}`, `${crew.check.fixes.length} fixes: ${crew.check.fixes.join(" · ")}`) : t("העברית נבדקה, לא נדרשו תיקונים.", "Checked, nothing to fix.")) : t("הבדיקה לא רצה הפעם.", "The check did not run this time.")}
+                                  {crew.check.heard !== null ? t(` בהאזנה חוזרת להקלטה זוהו ${crew.check.heard}% מהמילים.`, ` Listening back, ${crew.check.heard}% of the words were heard.`) : ""}
+                                </dd>
+                              </>
+                            )}
+                          </dl>
+                        )}
+                      </div>
+                    )}
+                    {live && (
+                      <div className="field narration">
+                        <div className="toggle">
+                          <span>
+                            <b>{t("קריינות", "Narration")}</b>
+                            <small>{voice ? t("קריינות מוכנה, מתנגנת מעל המוזיקה", "Narration is ready and plays over the music") : t("קריין שמלווה את הסיור, בקול אנושי", "A narrator walks through the home, in a human voice")}</small>
+                          </span>
+                          <span className="music">
+                            <select className="voice-pick" value={voiceBy} onChange={(e) => setVoiceBy(e.target.value as VoiceBy)} aria-label={t("קול", "Voice")}>
+                              <option value="f">{t("שרה · מתווכת נלהבת", "Woman, lively")}</option>
+                              <option value="m">{t("דוריאן · מתווך נלהב", "Man, lively")}</option>
+                              <option value="f2">{t("שני · מתווכת רגועה", "Woman, calm")}</option>
+                              {myVoice && <option value="mine">{t("הקול שלי", "My voice")}</option>}
+                              <option value="m2">{t("נמרוד · מתווך רגוע", "Man, calm")}</option>
+                            </select>
+                            {voice && (
+                              <button
+                                type="button"
+                                className="link"
+                                onClick={() => {
+                                  URL.revokeObjectURL(voice.url);
+                                  setVoice(null);
+                                  setVoiceWords([]);
+                                  setVoiceCuts(null);
+                                  remove("voice");
+                                }}
+                              >
+                                {t("הסרה", "Remove")}
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-outline btn-small" disabled={!!sounding || !shots.length} onClick={() => createVoice(true)}>
+                              {sounding === "voice" ? <span className="spinner" /> : null}
+                              {sounding === "voice" ? t("מקליט…", "Recording…") : voice ? t("כתיבה והקלטה מחדש", "Rewrite and record") : t("יצירת קריינות", "Create narration")}
+                            </button>
+                          </span>
+                        </div>
+                        <details className="my-voice">
+                          <summary>{myVoice ? t("הקול שלי מוכן. החלפת ההקלטה", "My voice is ready. Replace the recording") : t("רוצים שהסרטון ידבר בקול שלכם?", "Want the video to speak in your own voice?")}</summary>
+                          <p className="fine">{t("מעלים הקלטה נקייה שלכם מדברים, 30 שניות עד שתי דקות (הקלטה מהטלפון מספיקה), בלי מוזיקה ורעש ברקע. הקול נשמר בדפדפן הזה ומשמש רק לסרטונים שלכם.", "Upload a clean recording of you speaking, 30 seconds to two minutes (a phone recording is enough), with no music or background noise. The voice is kept in this browser and used only for your videos.")}</p>
+                          <label className="check">
+                            <input type="checkbox" checked={myVoiceOk} onChange={(e) => setMyVoiceOk(e.target.checked)} />
+                            <span>{t("זה הקול שלי, או שיש לי רשות מבעל הקול להשתמש בו", "This is my voice, or I have the owner's permission to use it")}</span>
+                          </label>
+                          <label className={`btn btn-outline btn-small${!myVoiceOk || cloning ? " disabled" : ""}`}>
+                            <input
+                              type="file"
+                              accept="audio/*,.m4a,.mp3,.wav"
+                              hidden
+                              disabled={!myVoiceOk || cloning}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = "";
+                                if (f) makeMyVoice(f);
+                              }}
+                            />
+                            {cloning ? <span className="spinner" /> : null}
+                            {cloning ? t("יוצר את הקול…", "Creating the voice…") : t("העלאת הקלטה", "Upload a recording")}
+                          </label>
+                        </details>
+                        {(voice || voiceText) && (
+                          <>
+                            {voiceWords.length > 0 && (
+                              <label className="check">
+                                <input type="checkbox" checked={settings.wordCaptions !== false} onChange={(e) => setSettings((x) => ({ ...x, wordCaptions: e.target.checked }))} />
+                                <span>{t("כתוביות שעוקבות אחרי הקריינות, מילה אחרי מילה", "Captions that follow the narration, word by word")}</span>
+                              </label>
+                            )}
+                            <small className="fine">{t("שורה לכל שוט לפי הסדר, והשורה האחרונה למסך הסיום. כך הקריינות נשארת על התמונה.", "One line per shot, in order, and the last line for the end card. That keeps the voice on the picture.")}</small>
+                            <textarea rows={7} value={voiceText} onChange={(e) => setVoiceText(e.target.value)} aria-label={t("טקסט הקריינות", "Narration text")} />
+                            <div className="narration-row">
+                              <audio controls src={voice?.url} preload="none" />
+                              <button type="button" className="link" disabled={!!sounding || !voiceText.trim()} onClick={() => createVoice(false)}>
+                                {t("הקלטה מחדש של הטקסט הזה", "Record this text again")}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {live && (
@@ -1425,6 +1768,10 @@ export default function Studio() {
           onGenerate={() => generate(shown.id)}
           onEdit={(prompt, label) => editClip(shown.id, prompt, label)}
           onPickVersion={(url) => update(shown.id, { videoUrl: url })}
+          others={shots.filter((x) => x.id !== shown.id && !x.endId).map((x) => ({ id: x.id, img: media[x.id]?.img ?? "", room: x.room }))}
+          deriving={deriving}
+          onDerive={(kind) => derive(shown.id, kind)}
+          renderCost={accounts ? t(`${CREDITS_PER_RENDER} קרדיט`, pl(CREDITS_PER_RENDER, "credit", "credits")) : ""}
           editCost={accounts ? t(`${CREDITS_PER_EDIT.edit720} קרדיט`, pl(CREDITS_PER_EDIT.edit720, "credit", "credits")) : `~$${EDITS.edit720.pricePerClip.toFixed(2)}`}
           onClose={() => setOpenShot(null)}
         />
@@ -1475,6 +1822,9 @@ export default function Studio() {
           logo={logo?.blob}
           brand={brand}
           musicUrl={music?.url}
+          voiceUrl={voice?.url}
+          words={voice && settings.wordCaptions !== false ? voiceWords : undefined}
+          cuts={voice && voiceCuts && voiceCuts.for === shots.map((x) => x.id).join(",") ? voiceCuts.at : undefined}
           onClose={() => setPlayer(false)}
         />
       )}

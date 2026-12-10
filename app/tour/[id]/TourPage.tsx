@@ -11,7 +11,7 @@ export default function TourPage({ tour }: { tour: SharedTour }) {
   const tel = tour.phone.replace(/[^\d+*#]/g, "");
   return (
     <main className="tour-page">
-      <TourViewer spaces={tour.spaces} entry={tour.entry} title={[tour.name, tour.location].filter(Boolean).join(" · ") || undefined}>
+      <TourViewer spaces={tour.spaces} entry={tour.entry} plan={tour.plan} title={[tour.name, tour.location].filter(Boolean).join(" · ") || undefined}>
         {(tour.logo || tel || tour.website) && (
           <aside className="tour-cta">
             {/* eslint-disable-next-line @next/next/no-img-element */}
