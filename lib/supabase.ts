@@ -53,6 +53,8 @@ export type Profile = {
   grow_transaction_id: string | null;
   grow_transaction_token: string | null;
   grow_asmachta: string | null;
+  // set while the plan is billed by PayPal (migration 20261212000000)
+  paypal_subscription_id?: string | null;
 };
 
 export async function currentUser() {

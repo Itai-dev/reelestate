@@ -34,6 +34,20 @@ npm run dev
 
 בדיקה בסביבת sandbox: `GROW_ENV=sandbox`. לייצור: `GROW_ENV=production`.
 
+## PayPal: לצד Grow
+
+PayPal מופיע בעמוד התשלום כאפשרות נוספת, רק כשמשתני `PAYPAL_*` מוגדרים. בלעדיהם האתר נשאר כמו שהוא.
+
+1. להריץ ב-Supabase את `supabase/migrations/20261212000000_reel_estate_paypal.sql` (עמודה `provider` ב-`re_payments`, עמודה `paypal_subscription_id` ב-`re_profiles`).
+2. ב-[developer.paypal.com](https://developer.paypal.com) → Apps & Credentials: ליצור אפליקציה (קודם Sandbox) ולהעתיק Client ID ו-Secret.
+3. להריץ פעם אחת: `PAYPAL_ENV=sandbox PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=... node scripts/paypal/setup.mjs --webhook https://<הדומיין>/api/billing/paypal/webhook`. הסקריפט יוצר מוצר, שלושה מסלולים חודשיים בשקלים לפי `lib/plans.ts` ו-webhook, ומדפיס את המשתנים. (Node 22.18 ומעלה.) אם משנים מחיר ב-`lib/plans.ts`, צריך מסלול PayPal חדש.
+4. להוסיף ב-Vercel את `PAYPAL_ENV`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_PLAN_STARTER`, `PAYPAL_PLAN_PRO`, `PAYPAL_PLAN_STUDIO`.
+5. אחרי בדיקה ב-sandbox: לחזור על 2–4 עם אפליקציית Live ו-`PAYPAL_ENV=live`.
+
+איך זה עובד: חבילת קרדיטים היא Order חד-פעמי. מסלול הוא Subscription שמתחדש כל חודש ב-PayPal. אחרי האישור PayPal מחזיר ל-`/api/billing/paypal/return`, שגובה (חבילה) או בודק שהמנוי פעיל (מסלול) ומעדכן קרדיטים דרך `re_apply_payment`, כמו Grow. ה-webhook (`/api/billing/paypal/webhook`) נבדק מול PayPal ומטפל בחידוש חודשי (`re_renew`), חיוב שנכשל (past_due), השהיה וביטול. החלפת מסלול עוצרת את החיוב הקודם, גם אם היה ב-Grow. ביטול מעמוד החשבון מבטל את המנוי ב-PayPal.
+
+את הקבלות על תשלומי PayPal מפיקים בעצמכם (למשל ב-Morning).
+
 ## איך התשלומים עובדים
 
 1. `/pricing` → `/checkout` (שם ונייד, ש-Grow דורש) → השרת פותח עמוד תשלום ב-Grow ומעביר אליו.

@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { refreshMe } from "@/components/SiteNav";
 import { useT } from "@/components/Lang";
 
-type Payment = { status: "pending" | "paid" | "failed"; kind: string; credits: number };
+type Payment = { status: "pending" | "paid" | "failed"; kind: string; credits: number; provider?: string };
 
 function Waiting() {
   const t = useT();
@@ -33,10 +33,15 @@ function Waiting() {
       <>
         <h1>{t("התשלום התקבל", "Payment received")}</h1>
         <p>
-          {t(
-            `${pay.credits} קרדיטים נוספו לחשבון. קבלה תישלח אליכם במייל מ-Grow.`,
-            `${pay.credits} credits were added to your account. Grow will email you a receipt.`,
-          )}
+          {pay.provider === "paypal"
+            ? t(
+                `${pay.credits} קרדיטים נוספו לחשבון. PayPal שולח אישור על התשלום במייל, ואת הקבלה נשלח אליכם אנחנו.`,
+                `${pay.credits} credits were added to your account. PayPal emails a payment confirmation, and we'll send you the receipt.`,
+              )
+            : t(
+                `${pay.credits} קרדיטים נוספו לחשבון. קבלה תישלח אליכם במייל מ-Grow.`,
+                `${pay.credits} credits were added to your account. Grow will email you a receipt.`,
+              )}
         </p>
         <Link className="btn btn-primary" href="/studio">
           {t("לסטודיו", "Go to the studio")}
@@ -47,7 +52,7 @@ function Waiting() {
     return (
       <>
         <h1>{t("התשלום לא עבר", "The payment didn't go through")}</h1>
-        <p>{t("לא חויבתם. אפשר לנסות שוב עם כרטיס אחר.", "You were not charged. You can try again with another card.")}</p>
+        <p>{t("לא חויבתם. אפשר לנסות שוב עם אמצעי תשלום אחר.", "You were not charged. You can try again with another payment method.")}</p>
         <Link className="btn btn-primary" href="/pricing">
           {t("חזרה למחירים", "Back to pricing")}
         </Link>

@@ -25,8 +25,8 @@ export default async function AdminPage() {
   const { data: o } = await db.from("re_payments").select("id,user_id,product,amount,credits,created_at").eq("status", "pending").contains("raw", { manual: true }).order("created_at", { ascending: true }).limit(100);
   const orders = (o ?? []) as Order[];
   const soon = new Date(Date.now() + 5 * 86400e3).toISOString();
-  const { data: d } = await db.from("re_profiles").select("id,email,full_name,phone,plan,current_period_end,referral_code").eq("sub_status", "active").is("grow_direct_debit_id", null).lt("current_period_end", soon).order("current_period_end", { ascending: true }).limit(100);
-  const due = (d ?? []) as Person[];
+  const { data: d } = await db.from("re_profiles").select("*").eq("sub_status", "active").is("grow_direct_debit_id", null).lt("current_period_end", soon).order("current_period_end", { ascending: true }).limit(100);
+  const due = ((d ?? []) as (Person & { paypal_subscription_id?: string | null })[]).filter((x) => !x.paypal_subscription_id);
   const ids = [...new Set(orders.map((x) => x.user_id))];
   const { data: ppl } = ids.length ? await db.from("re_profiles").select("id,email,full_name,phone,plan,current_period_end,referral_code").in("id", ids) : { data: [] };
   const who = new Map(((ppl ?? []) as Person[]).map((x) => [x.id, x]));

@@ -14,10 +14,11 @@ export async function GET(req: Request) {
   if (!id) return Response.json({ error: t("לא נמצא", "Not found") }, { status: 404 });
   const { data } = await supabaseAdmin()
     .from("re_payments")
-    .select("status,kind,product,credits,amount")
+    .select("*")
     .eq("id", id)
     .eq("user_id", user.id)
     .maybeSingle();
   if (!data) return Response.json({ error: t("לא נמצא", "Not found") }, { status: 404 });
-  return Response.json(data);
+  const row = data as { status: string; kind: string; product: string; credits: number; amount: number; provider?: string };
+  return Response.json({ status: row.status, kind: row.kind, product: row.product, credits: row.credits, amount: row.amount, provider: row.provider ?? "grow" });
 }

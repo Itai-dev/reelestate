@@ -1,5 +1,6 @@
 import { currentUser, ensureProfile, supabaseAdmin } from "@/lib/supabase";
 import { cancelDirectDebit } from "@/lib/grow";
+import { cancelSubscription } from "@/lib/paypal";
 import { getT } from "@/lib/i18n-server";
 
 export const runtime = "nodejs";
@@ -12,8 +13,15 @@ export async function POST() {
   if (!user) return Response.json({ error: t("צריך להתחבר", "Please sign in") }, { status: 401 });
   const p = await ensureProfile(user);
   if (p.sub_status !== "active" && p.sub_status !== "past_due") return Response.json({ error: t("אין מנוי פעיל", "No active subscription") }, { status: 400 });
-  // a subscription paid directly (no card on file) has no charge to stop at Grow
-  if (p.grow_transaction_id && p.grow_transaction_token && p.grow_asmachta) {
+  // a plan billed by PayPal is stopped there
+  if (p.paypal_subscription_id) {
+    try {
+      await cancelSubscription(p.paypal_subscription_id);
+    } catch (e) {
+      console.error("PayPal cancel failed", e);
+      return Response.json({ error: t("הביטול ב-PayPal נכשל", "The cancellation at PayPal failed") }, { status: 502 });
+    }
+  } else if (p.grow_transaction_id && p.grow_transaction_token && p.grow_asmachta) {
     try {
       await cancelDirectDebit({ transactionId: p.grow_transaction_id, transactionToken: p.grow_transaction_token, asmachta: p.grow_asmachta }, t);
     } catch (e) {
