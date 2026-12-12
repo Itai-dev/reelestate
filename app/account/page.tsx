@@ -6,6 +6,7 @@ import { PLANS, ils, isPlanId, planText } from "@/lib/plans";
 import { getT, getLang } from "@/lib/i18n-server";
 import type { Lang, T } from "@/lib/i18n";
 import CancelButton from "./CancelButton";
+import { growConfigured } from "@/lib/grow";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -44,6 +45,9 @@ export default async function AccountPage() {
     .limit(12);
   const payments = (data ?? []) as Row[];
   const plan = isPlanId(p.plan) ? { ...PLANS[p.plan], name: planText(lang, p.plan).name } : null;
+  // A plan paid by transfer or Bit (approved on /admin) has no standing order at Grow, so it doesn't renew.
+  const manual = !p.grow_transaction_token || (p.grow_transaction_id ?? "").startsWith("manual-");
+  const periodOver = !p.current_period_end || new Date(p.current_period_end).getTime() <= Date.now();
 
   return (
     <main className="page narrow">
@@ -70,7 +74,27 @@ export default async function AccountPage() {
 
       <section className="panel" aria-labelledby="plan-h">
         <h2 id="plan-h">{t("מנוי", "Subscription")}</h2>
-        {plan && p.sub_status === "active" && (
+        {plan && p.sub_status === "active" && manual && (
+          <>
+            <p>
+              {periodOver
+                ? t(
+                    `מסלול ${plan.name}. התקופה ששולמה הסתיימה ב-${date(p.current_period_end)}.`,
+                    `${plan.name} plan. The period you paid for ended on ${date(p.current_period_end)}.`,
+                  )
+                : t(
+                    `מסלול ${plan.name}, שולם ישירות לתקופה עד ${date(p.current_period_end)}. התשלום הזה לא מתחדש מעצמו: כדי להמשיך, בוחרים מסלול שוב לפני שהתקופה נגמרת.`,
+                    `${plan.name} plan, paid directly for the period until ${date(p.current_period_end)}. This payment doesn't renew by itself: to continue, choose a plan again before the period ends.`,
+                  )}
+            </p>
+            <div className="row-actions">
+              <Link className="btn btn-outline btn-small" href="/pricing">
+                {periodOver ? t("חידוש מנוי", "Renew subscription") : t("המשך או החלפת מסלול", "Continue or change plan")}
+              </Link>
+            </div>
+          </>
+        )}
+        {plan && p.sub_status === "active" && !manual && (
           <>
             <p>
               {t(
@@ -127,7 +151,13 @@ export default async function AccountPage() {
               ))}
             </tbody>
           </table>
-          <p className="fine">{t("הקבלות נשלחות במייל מחברת הסליקה Grow.", "Receipts are emailed by the payment processor Grow.")}</p>
+          <p className="fine">
+            {growConfigured()
+              ? t("קבלות על תשלום בכרטיס נשלחות במייל מחברת הסליקה Grow. קבלה על תשלום בהעברה או ב-Bit נשלחת במייל מאיתנו.", "Receipts for card payments are emailed by the payment processor Grow. A receipt for a bank transfer or Bit payment is emailed by us.")
+              : t("הקבלה נשלחת במייל מאיתנו אחרי שהתשלום מתקבל.", "We email the receipt once the payment arrives.")}{" "}
+            {t("לשאלות על חיוב: ", "Questions about a charge: ")}
+            <Link href="/contact">{t("יצירת קשר", "contact us")}</Link>.
+          </p>
         </section>
       )}
 
