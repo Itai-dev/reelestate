@@ -46,6 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Link href="/pricing">{t("מחירים", "Pricing")}</Link>
           <Link href="/terms">{t("תנאי שימוש", "Terms")}</Link>
           <Link href="/privacy">{t("פרטיות", "Privacy")}</Link>
+          <Link href="/contact">{t("יצירת קשר", "Contact")}</Link>
           <LangSwitch />
         </footer>
         </LangProvider>

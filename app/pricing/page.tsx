@@ -4,6 +4,7 @@ import { CREDITS_PER_CLIP, CREDITS_PER_REEL, PACKS, PLANS, ils, packName, planTe
 import { QUALITIES, type Quality } from "@/lib/presets";
 import { authConfigured, currentUser, ensureProfile } from "@/lib/supabase";
 import { getT, getLang } from "@/lib/i18n-server";
+import { growConfigured } from "@/lib/grow";
 import { label } from "@/lib/i18n";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -73,6 +74,13 @@ export default async function PricingPage() {
           );
         })}
       </section>
+
+      <p className="fine">
+        {growConfigured()
+          ? t("מנוי מתחדש כל חודש עד שמבטלים, וכל אחד יכול לבטל בעמוד החשבון. ", "A subscription renews every month until you cancel, and you can cancel on your account page. ")
+          : t("כרגע משלמים בהעברה או ב-Bit, וכל תשלום מכסה חודש אחד. ", "For now, payment is by bank transfer or Bit, and each payment covers one month. ")}
+        <Link href="/terms#cancel">{t("תנאי ביטול והחזרים", "Cancellation and refund terms")}</Link>
+      </p>
 
       <section className="packs" id="packs" aria-labelledby="packs-title">
         <div>
@@ -144,16 +152,22 @@ export default async function PricingPage() {
             {t(
               "בעמוד החשבון, בלחיצה אחת. החיוב החודשי נעצר מיד, והקרדיטים נשארים זמינים עד סוף התקופה ששולמה.",
               "On the account page, in one click. Monthly billing stops immediately, and your credits stay available until the end of the period you paid for.",
-            )}
+            )}{" "}
+            <Link href="/terms#cancel">{t("תנאי ביטול והחזרים", "Cancellation and refund terms")}</Link>
           </p>
         </details>
         <details>
           <summary>{t("איך משלמים?", "How do I pay?")}</summary>
           <p>
-            {t(
-              "בעמוד התשלום המאובטח של Grow (משולם). אנחנו לא רואים ולא שומרים את פרטי הכרטיס.",
-              "On the secure payment page of Grow (Meshulam). We never see or store your card details.",
-            )}
+            {growConfigured()
+              ? t(
+                  "בעמוד התשלום המאובטח של Grow (משולם). אנחנו לא רואים ולא שומרים את פרטי הכרטיס.",
+                  "On the secure payment page of Grow (Meshulam). We never see or store your card details.",
+                )
+              : t(
+                  "כרגע בהעברה בנקאית או ב-Bit, מולנו ישירות. אחרי ההזמנה ניצור קשר עם פרטי התשלום, והקבלה נשלחת במייל.",
+                  "For now by bank transfer or Bit, directly with us. After you order we'll get in touch with the payment details, and the receipt is emailed to you.",
+                )}
           </p>
         </details>
         <details>
