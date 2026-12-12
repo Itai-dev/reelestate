@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BUSINESS } from "@/lib/business";
+import { BUSINESS, REFUNDS } from "@/lib/business";
 import { getT } from "@/lib/i18n-server";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function TermsPage() {
   const t = await getT();
   const b = BUSINESS;
-  const contact = b.email || t("כתובת המייל שבעמוד יצירת הקשר", "the email address on the contact page");
+  const contact = b.email || t("בעמוד יצירת הקשר", "see the contact page");
   const owner = b.owner || t("בעל העסק", "the business owner");
   const status = t(b.status, b.statusEn);
   const address = t(b.address, b.addressEn);
@@ -51,8 +51,8 @@ export default async function TermsPage() {
       <ul>
         <li>
           {t(
-            "מנוי מתחדש אוטומטית בכל חודש ומחויב באמצעי התשלום שהזנתם, עד שתבטלו.",
-            "A subscription renews automatically every month and is charged to the payment method you entered, until you cancel.",
+            "מנוי ששולם בכרטיס אשראי מתחדש אוטומטית בכל חודש ומחויב באמצעי התשלום שהזנתם, עד שתבטלו. מנוי ששולם בהעברה או ב-Bit מכסה חודש אחד ואינו מתחדש מעצמו.",
+            "A subscription paid by card renews automatically every month and is charged to the payment method you entered, until you cancel. A subscription paid by bank transfer or Bit covers one month and does not renew by itself.",
           )}
         </li>
         <li>
@@ -75,21 +75,42 @@ export default async function TermsPage() {
         </li>
       </ul>
 
-      <h2>{t("ביטול", "Cancellation")}</h2>
-      <p>
-        {t("אפשר לבטל את המנוי בכל עת מעמוד ", "You may cancel the subscription at any time from the ")}
-        <Link href="/account">{t("החשבון", "account")}</Link>
-        {t(
-          " או בפנייה אלינו. החיוב החודשי נעצר מיד, והקרדיטים זמינים עד סוף התקופה ששולמה. ביטול עסקה והחזר כספי יתבצעו בהתאם להוראות חוק הגנת הצרכן, התשמ״א-1981, ככל שהן חלות על העסקה.",
-          " page or by contacting us. Monthly billing stops immediately, and the credits remain available until the end of the period that was paid for. Cancellation of a transaction and refunds will be carried out in accordance with the provisions of the Israeli Consumer Protection Law, 5741-1981, to the extent that they apply to the transaction.",
-        )}
-      </p>
+      <h2 id="cancel">{t("ביטול והחזרים", "Cancellation and refunds")}</h2>
+      {/* Draft that follows the Consumer Protection Law defaults (lib/business.ts REFUNDS). Have a lawyer confirm before launch. */}
+      <ul>
+        <li>
+          {t("ביטול מנוי: אפשר לבטל בכל עת בעמוד ", "Cancelling a subscription: you may cancel at any time on the ")}
+          <Link href="/account">{t("החשבון", "account")}</Link>
+          {t(
+            `, או בפנייה אלינו בפרטים שבעמוד יצירת הקשר. החיוב החודשי נעצר תוך ${REFUNDS.noticeBusinessDays} ימי עסקים לכל היותר, והקרדיטים של התקופה ששולמה נשארים זמינים עד סופה.`,
+            ` page, or by contacting us using the details on the contact page. Monthly billing stops within ${REFUNDS.noticeBusinessDays} business days at the latest, and the credits of the period you paid for stay available until it ends.`,
+          )}
+        </li>
+        <li>
+          {t(
+            `ביטול עסקה תוך ${REFUNDS.cancelDays} יום: אפשר לבטל רכישה של מנוי או של חבילת קרדיטים תוך ${REFUNDS.cancelDays} יום מיום הרכישה. נחזיר את התשלום על הקרדיטים שלא נוצלו, בניכוי דמי ביטול של ${REFUNDS.feePct}% מהמחיר או ₪${REFUNDS.feeMax}, הסכום הנמוך מביניהם. קרדיטים שכבר נוצלו ליצירת וידאו, תמונה, קריינות או מוזיקה הם שירות שניתן, ולא יוחזרו.`,
+            `Cancelling within ${REFUNDS.cancelDays} days: you may cancel the purchase of a subscription or a credit pack within ${REFUNDS.cancelDays} days of buying it. We will refund the payment for the credits not yet used, less a cancellation fee of ${REFUNDS.feePct}% of the price or ₪${REFUNDS.feeMax}, whichever is lower. Credits already used to create a video, image, narration or music are a service already provided and are not refunded.`,
+          )}
+        </li>
+        <li>
+          {t(
+            "ההחזר יבוצע לאמצעי התשלום שבו שילמתם, תוך 14 יום מקבלת הודעת הביטול.",
+            "The refund is made to the payment method you used, within 14 days of receiving the cancellation notice.",
+          )}
+        </li>
+        <li>
+          {t(
+            "כל האמור כפוף להוראות חוק הגנת הצרכן, התשמ״א-1981, ככל שהן חלות על העסקה, ואינו גורע מזכויות שהחוק מעניק לכם.",
+            "All of the above is subject to the Israeli Consumer Protection Law, 5741-1981, to the extent that it applies to the transaction, and does not limit any right the law gives you.",
+          )}
+        </li>
+      </ul>
 
       <h2>{t("תשלום", "Payment")}</h2>
       <p>
         {t(
-          "התשלום מתבצע דרך חברת הסליקה Grow. איננו שומרים פרטי כרטיס אשראי.",
-          "Payment is made through the payment processor Grow. We do not store credit card details.",
+          "התשלום בכרטיס אשראי מתבצע דרך חברת הסליקה Grow, ואיננו שומרים פרטי כרטיס. עד שהסליקה מחוברת אפשר לשלם גם בהעברה בנקאית או ב-Bit, ואז הקבלה נשלחת במייל אחרי שהתשלום מתקבל.",
+          "Card payments are made through the payment processor Grow, and we do not store card details. Until card payments are connected, you may also pay by bank transfer or Bit, and the receipt is then emailed once the payment arrives.",
         )}
       </p>
 
@@ -111,7 +132,9 @@ export default async function TermsPage() {
 
       <p>
         {t("ראו גם את ", "See also the ")}
-        <Link href="/privacy">{t("מדיניות הפרטיות", "Privacy Policy")}</Link>.
+        <Link href="/privacy">{t("מדיניות הפרטיות", "Privacy Policy")}</Link>
+        {t(" ואת עמוד ", " and the ")}
+        <Link href="/contact">{t("יצירת הקשר", "contact page")}</Link>.
       </p>
     </main>
   );
