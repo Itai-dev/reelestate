@@ -3,19 +3,20 @@
 import { useState } from "react";
 import { useT } from "@/components/Lang";
 
-export default function CheckoutForm(p: { productId: string; defaultName: string; defaultPhone: string; manual?: boolean }) {
+export default function CheckoutForm(p: { productId: string; defaultName: string; defaultPhone: string; manual?: boolean; paypal?: boolean }) {
   const t = useT();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "main" | "paypal">("");
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    setBusy(true);
+    const via = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "paypal" ? "paypal" : "main";
+    setBusy(via);
     setError("");
     try {
-      const r = await fetch("/api/billing/checkout", {
+      const r = await fetch(via === "paypal" ? "/api/billing/paypal/checkout" : "/api/billing/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ product: p.productId, fullName: fd.get("fullName"), phone: fd.get("phone") }),
@@ -29,7 +30,7 @@ export default function CheckoutForm(p: { productId: string; defaultName: string
       window.location.href = data.url;
     } catch (err) {
       setError(err instanceof Error ? err.message : t("משהו נכשל", "Something went wrong"));
-      setBusy(false);
+      setBusy("");
     }
   };
 
@@ -63,11 +64,18 @@ export default function CheckoutForm(p: { productId: string; defaultName: string
           : t("חברת הסליקה מבקשת שם ונייד כדי להפיק קבלה.", "The payment processor needs a name and mobile number to issue a receipt.")}
       </p>
       {error && <p className="error-inline">{error}</p>}
-      <button className="btn btn-primary" type="submit" disabled={busy}>
-        {p.manual
-          ? busy ? t("שולח…", "Sending…") : t("שליחת הזמנה", "Send the order")
-          : busy ? t("פותח את עמוד התשלום…", "Opening the payment page…") : t("המשך לתשלום", "Continue to payment")}
-      </button>
+      <div className="row-actions">
+        <button className="btn btn-primary" type="submit" value="main" disabled={busy !== ""}>
+          {p.manual
+            ? busy === "main" ? t("שולח…", "Sending…") : t("שליחת הזמנה", "Send the order")
+            : busy === "main" ? t("פותח את עמוד התשלום…", "Opening the payment page…") : t("המשך לתשלום", "Continue to payment")}
+        </button>
+        {p.paypal && (
+          <button className="btn btn-outline" type="submit" value="paypal" disabled={busy !== ""}>
+            {busy === "paypal" ? t("פותח את PayPal…", "Opening PayPal…") : t("תשלום ב-PayPal", "Pay with PayPal")}
+          </button>
+        )}
+      </div>
     </form>
   );
 }

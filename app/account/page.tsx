@@ -46,7 +46,8 @@ export default async function AccountPage() {
   const payments = (data ?? []) as Row[];
   const plan = isPlanId(p.plan) ? { ...PLANS[p.plan], name: planText(lang, p.plan).name } : null;
   // A plan paid by transfer or Bit (approved on /admin) has no standing order at Grow, so it doesn't renew.
-  const manual = !p.grow_transaction_token || (p.grow_transaction_id ?? "").startsWith("manual-");
+  // A PayPal plan renews at PayPal, so it isn't manual.
+  const manual = !p.paypal_subscription_id && (!p.grow_transaction_token || (p.grow_transaction_id ?? "").startsWith("manual-"));
   const periodOver = !p.current_period_end || new Date(p.current_period_end).getTime() <= Date.now();
 
   return (

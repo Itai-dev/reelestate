@@ -1,5 +1,6 @@
 import { supabaseAdmin, type Profile } from "@/lib/supabase";
 import { approveTransaction, cancelDirectDebit, expandId, readCallback } from "@/lib/grow";
+import { cancelSubscription } from "@/lib/paypal";
 import { PERIOD_DAYS } from "@/lib/plans";
 
 export const runtime = "nodejs";
@@ -45,9 +46,11 @@ export async function POST(req: Request) {
   const recurring = payment.kind === "subscription";
 
   // Switching plans: stop the previous monthly charge before recording the new one.
+  let oldPayPal: string | null = null;
   if (recurring && payment.status !== "paid") {
     const { data: prof } = await db.from("re_profiles").select("*").eq("id", payment.user_id).maybeSingle();
     const old = prof as Profile | null;
+    if (old?.paypal_subscription_id && (old.sub_status === "active" || old.sub_status === "past_due")) oldPayPal = old.paypal_subscription_id;
     if (old?.grow_transaction_id && old.grow_transaction_token && old.grow_asmachta && old.sub_status === "active" && s(d.transactionId) !== old.grow_transaction_id) {
       await cancelDirectDebit({
         transactionId: old.grow_transaction_id,
@@ -69,6 +72,13 @@ export async function POST(req: Request) {
   if (error) {
     console.error("apply payment failed", error);
     return new Response("error", { status: 500 }); // Grow retries
+  }
+
+  // The plan moved from PayPal to Grow: forget the PayPal subscription first (so its
+  // cancellation notice can't touch the new plan), then stop it.
+  if (oldPayPal) {
+    await db.from("re_profiles").update({ paypal_subscription_id: null } as never).eq("id", payment.user_id);
+    await cancelSubscription(oldPayPal, "Switched to another plan").catch((e) => console.error("cancel previous PayPal plan failed", e));
   }
 
   await approveTransaction(recurring, d).catch((e) => console.error("approveTransaction failed", e));
